@@ -4,6 +4,8 @@ Winter smog hits dense cities hard. When cold air settles under a warm layer alo
 
 **AeroShield** is a GenAI-powered assistant designed to help households and neighborhoods navigate severe winter pollution. Instead of giving vague warnings like *"stay indoors,"* it combines live meteorological/air-quality data, indoor air physics, and **Google Gemini** (`@google/genai`) to generate practical daily routines, low-cost indoor air hacks, sustainable alternatives, and clear explanations of *why* each choice matters.
 
+Live deployment: https://urban-air-quality-seven.vercel.app/
+
 ---
 
 ## What It Does
@@ -33,15 +35,15 @@ Winter smog hits dense cities hard. When cold air settles under a warm layer alo
 - Estimates collective neighborhood emissions avoided across participating homes, projected local street-level PM2.5 reductions, shared clean-air refuge capacity, and AQI-triggered school recess protocols.
 
 ### 6. Conversational GenAI Advisor
-- Powered by `@google/genai` with tiered routing (`gemini-3.8-flash` for detailed plans/reasoning and `gemini-3.5-flash-lite` for fast follow-ups), strict JSON schema enforcement, prompt-injection filtering, and an automatic physics-informed local synthesizer whenever no API key is configured.
+- Powered by `@google/genai` with tiered routing (`gemini-3.8-flash` for detailed plans/reasoning and `gemini-3.5-flash-lite` for fast follow-ups), strict JSON schema enforcement, clickable follow-up suggestions, Unicode-normalized prompt-injection filtering, and an automatic physics-informed local synthesizer whenever no API key is configured.
 
 ---
 
 ## Tech Stack
 
-- **Frontend:** React 19, TypeScript (strict), Vite, self-hosted `@fontsource` fonts, custom lightweight SVG charts with toggleable WCAG-compliant HTML data tables
-- **Backend:** Fastify v5, `@fastify/helmet` (strict CSP), `@fastify/rate-limit`, `@fastify/compress`, Zod v4 `.strict()` validation, bounded LRU+TTL caching with request coalescing
-- **Testing & Quality:** Vitest (`@vitest/coverage-v8`), React Testing Library, `axe-core`, Playwright + `@axe-core/playwright`, ESLint (`strictTypeChecked`, `jsx-a11y/strict`, `eslint-plugin-security`)
+- **Frontend:** React 19, TypeScript (strict), Vite, self-hosted `@fontsource` fonts, React error boundaries, shared accessible SVG time-series charts with pattern-differentiated legends and toggleable WCAG-compliant HTML data tables
+- **Backend & Hosting:** Fastify v5 + Vercel Serverless entrypoint (`api/index.ts`), `@fastify/helmet` (strict CSP, `Permissions-Policy`, COOP, `X-DNS-Prefetch-Control`), `@fastify/rate-limit`, `@fastify/compress`, SSRF-safe bounded JSON upstream reads, Zod v4 `.strict()` validation, and bounded LRU+TTL caching with in-flight coalescing
+- **Testing & Quality:** Vitest (`@vitest/coverage-v8` with 95% line / 85% branch minimum thresholds), React Testing Library, `axe-core`, Playwright Chrome + `@axe-core/playwright`, ESLint (`strictTypeChecked`, `jsx-a11y/strict`, `eslint-plugin-security`)
 
 ---
 
