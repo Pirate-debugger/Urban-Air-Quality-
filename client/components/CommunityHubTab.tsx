@@ -8,6 +8,50 @@ interface CommunityHubTabProps {
   cityName: string;
 }
 
+interface RangeSliderFieldProps {
+  id: string;
+  label: string;
+  displayValue: string | number;
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  onChange: (nextValue: number) => void;
+}
+
+function RangeSliderField({
+  id,
+  label,
+  displayValue,
+  min,
+  max,
+  step,
+  value,
+  onChange,
+}: RangeSliderFieldProps) {
+  return (
+    <div className="field-group">
+      <label htmlFor={id} className="field-label">
+        {label}: <strong>{displayValue}</strong>
+      </label>
+      <input
+        id={id}
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => {
+          onChange(Number(e.target.value));
+        }}
+      />
+    </div>
+  );
+}
+
+/**
+ * Interactive community-scale winter smog mitigation and school clean-air refuge planner.
+ */
 export function CommunityHubTab({ cityId, cityName }: CommunityHubTabProps) {
   const [input, setInput] = useState<CommunityEstimateInput>(() => ({
     cityId,
@@ -36,6 +80,13 @@ export function CommunityHubTab({ cityId, cityName }: CommunityHubTabProps) {
     };
   }, [input]);
 
+  const updateField = <K extends keyof CommunityEstimateInput>(
+    field: K,
+    nextVal: CommunityEstimateInput[K],
+  ) => {
+    setInput((prev) => ({ ...prev, [field]: nextVal }));
+  };
+
   return (
     <div>
       <div className="card">
@@ -49,99 +100,78 @@ export function CommunityHubTab({ cityId, cityName }: CommunityHubTabProps) {
         </p>
 
         <div className="field-row">
-          <div className="field-group">
-            <label htmlFor="comm-households" className="field-label">
-              Neighborhood Households: <strong>{input.participatingHouseholds}</strong>
-            </label>
-            <input
-              id="comm-households"
-              type="range"
-              min={20}
-              max={2000}
-              step={20}
-              value={input.participatingHouseholds}
-              onChange={(e) => {
-                setInput({ ...input, participatingHouseholds: Number(e.target.value) });
-              }}
-            />
-          </div>
-
-          <div className="field-group">
-            <label htmlFor="comm-adoption" className="field-label">
-              Participation Rate: <strong>{input.adoptionRatePct}%</strong>
-            </label>
-            <input
-              id="comm-adoption"
-              type="range"
-              min={10}
-              max={100}
-              step={5}
-              value={input.adoptionRatePct}
-              onChange={(e) => {
-                setInput({ ...input, adoptionRatePct: Number(e.target.value) });
-              }}
-            />
-          </div>
-        </div>
-
-        <div className="field-row">
-          <div className="field-group">
-            <label htmlFor="comm-km" className="field-label">
-              Car/Two-Wheeler km Shifted to Transit/Carpool:{' '}
-              <strong>{input.avgCommuteKmShifted} km/day</strong>
-            </label>
-            <input
-              id="comm-km"
-              type="range"
-              min={0}
-              max={30}
-              step={1}
-              value={input.avgCommuteKmShifted}
-              onChange={(e) => {
-                setInput({ ...input, avgCommuteKmShifted: Number(e.target.value) });
-              }}
-            />
-          </div>
-
-          <div className="field-group">
-            <label htmlFor="comm-wood" className="field-label">
-              Solid-Fuel / Wood-Fire Hours Avoided:{' '}
-              <strong>{input.woodHeatingHoursAvoidedPerDay} hr/night</strong>
-            </label>
-            <input
-              id="comm-wood"
-              type="range"
-              min={0}
-              max={8}
-              step={0.5}
-              value={input.woodHeatingHoursAvoidedPerDay}
-              onChange={(e) => {
-                setInput({ ...input, woodHeatingHoursAvoidedPerDay: Number(e.target.value) });
-              }}
-            />
-          </div>
-        </div>
-
-        <div className="field-group">
-          <label htmlFor="comm-rooms" className="field-label">
-            Shared Clean-Air Community Refuge Rooms (Schools / Clinics / Centers):{' '}
-            <strong>{input.sharedCleanAirRooms} rooms</strong>
-          </label>
-          <input
-            id="comm-rooms"
-            type="range"
-            min={1}
-            max={40}
-            step={1}
-            value={input.sharedCleanAirRooms}
-            onChange={(e) => {
-              setInput({ ...input, sharedCleanAirRooms: Number(e.target.value) });
+          <RangeSliderField
+            id="comm-households"
+            label="Neighborhood Households"
+            displayValue={input.participatingHouseholds}
+            min={20}
+            max={2000}
+            step={20}
+            value={input.participatingHouseholds}
+            onChange={(val) => {
+              updateField('participatingHouseholds', val);
+            }}
+          />
+          <RangeSliderField
+            id="comm-adoption"
+            label="Participation Rate"
+            displayValue={`${input.adoptionRatePct}%`}
+            min={10}
+            max={100}
+            step={5}
+            value={input.adoptionRatePct}
+            onChange={(val) => {
+              updateField('adoptionRatePct', val);
             }}
           />
         </div>
+
+        <div className="field-row">
+          <RangeSliderField
+            id="comm-km"
+            label="Car/Two-Wheeler km Shifted to Transit/Carpool"
+            displayValue={`${input.avgCommuteKmShifted} km/day`}
+            min={0}
+            max={30}
+            step={1}
+            value={input.avgCommuteKmShifted}
+            onChange={(val) => {
+              updateField('avgCommuteKmShifted', val);
+            }}
+          />
+          <RangeSliderField
+            id="comm-wood"
+            label="Solid-Fuel / Wood-Fire Hours Avoided"
+            displayValue={`${input.woodHeatingHoursAvoidedPerDay} hr/night`}
+            min={0}
+            max={8}
+            step={0.5}
+            value={input.woodHeatingHoursAvoidedPerDay}
+            onChange={(val) => {
+              updateField('woodHeatingHoursAvoidedPerDay', val);
+            }}
+          />
+        </div>
+
+        <RangeSliderField
+          id="comm-rooms"
+          label="Shared Clean-Air Community Refuge Rooms (Schools / Clinics / Centers)"
+          displayValue={`${input.sharedCleanAirRooms} rooms`}
+          min={1}
+          max={40}
+          step={1}
+          value={input.sharedCleanAirRooms}
+          onChange={(val) => {
+            updateField('sharedCleanAirRooms', val);
+          }}
+        />
       </div>
 
-      {errorMsg && <p className="error-banner">{errorMsg}</p>}
+      {errorMsg && (
+        <p className="error-banner" role="alert">
+          {errorMsg}
+        </p>
+      )}
 
       {estimate && (
         <>

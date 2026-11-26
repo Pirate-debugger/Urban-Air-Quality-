@@ -28,6 +28,110 @@ const SENSITIVITY_OPTIONS: readonly { value: SensitivityGroup; label: string }[]
   { value: 'general', label: 'General Adult' },
 ];
 
+const HOUSING_OPTIONS: readonly { value: HousingType; label: string }[] = [
+  { value: 'apartment', label: 'Apartment' },
+  { value: 'townhouse', label: 'Townhouse' },
+  { value: 'detached_house', label: 'Detached House' },
+  { value: 'shared_building', label: 'Shared Building' },
+];
+
+const COMMUTE_OPTIONS: readonly { value: CommuteMode; label: string }[] = [
+  { value: 'petrol_car', label: 'Petrol Car' },
+  { value: 'diesel_car', label: 'Diesel Car' },
+  { value: 'two_wheeler', label: 'Two-Wheeler' },
+  { value: 'public_transit', label: 'Public Transit' },
+  { value: 'bicycle_walk', label: 'Walk / Cycle' },
+  { value: 'remote_wfh', label: 'Remote / WFH' },
+];
+
+const COOKING_OPTIONS: readonly { value: CookingFuel; label: string }[] = [
+  { value: 'gas_lpg', label: 'LPG Cylinder Gas' },
+  { value: 'piped_gas', label: 'Piped Natural Gas' },
+  { value: 'induction_electric', label: 'Electric / Induction' },
+  { value: 'biomass_wood', label: 'Biomass / Wood' },
+];
+
+const HEATING_OPTIONS: readonly { value: HeatingSource; label: string }[] = [
+  { value: 'gas_furnace', label: 'Gas Furnace' },
+  { value: 'electric_heat_pump', label: 'Electric Heat Pump' },
+  { value: 'wood_fireplace', label: 'Wood Fireplace / Stove' },
+  { value: 'coal_stove', label: 'Coal Stove' },
+  { value: 'district_heating', label: 'District Heating' },
+];
+
+const BUDGET_OPTIONS: readonly { value: BudgetTier; label: string }[] = [
+  { value: 'zero_cost', label: 'Zero-Cost Behavioral & Sealing First' },
+  { value: 'low_cost', label: 'Low-Cost DIY ($10–$80 Filters/Swaps)' },
+  { value: 'moderate', label: 'Moderate Clean-Tech Upgrades' },
+];
+
+interface SelectFieldProps<T extends string> {
+  id: string;
+  label: string;
+  value: T;
+  options: ReadonlyArray<{ value: T; label: string }>;
+  onChange: (nextValue: T) => void;
+}
+
+function SelectField<T extends string>({ id, label, value, options, onChange }: SelectFieldProps<T>) {
+  return (
+    <div className="field-group">
+      <label htmlFor={id} className="field-label">
+        {label}
+      </label>
+      <select
+        id={id}
+        className="input-control"
+        value={value}
+        onChange={(e) => {
+          onChange(e.target.value as T);
+        }}
+      >
+        {options.map((opt) => (
+          <option key={opt.value} value={opt.value}>
+            {opt.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+interface NumberFieldProps {
+  id: string;
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: string;
+  onChange: (nextValue: number) => void;
+}
+
+function NumberField({ id, label, value, min, max, step, onChange }: NumberFieldProps) {
+  return (
+    <div className="field-group">
+      <label htmlFor={id} className="field-label">
+        {label}
+      </label>
+      <input
+        id={id}
+        type="number"
+        min={min}
+        max={max}
+        step={step}
+        className="input-control"
+        value={value}
+        onChange={(e) => {
+          onChange(Number(e.target.value));
+        }}
+      />
+    </div>
+  );
+}
+
+/**
+ * Household location, building envelope, and lifestyle configuration form.
+ */
 export function LocationProfilePanel({
   cities,
   profile,
@@ -139,40 +243,28 @@ export function LocationProfilePanel({
               />
             </div>
             <div className="field-row">
-              <div className="field-group">
-                <label htmlFor="custom-lat" className="field-label">
-                  Latitude
-                </label>
-                <input
-                  id="custom-lat"
-                  type="number"
-                  step="0.01"
-                  min={-90}
-                  max={90}
-                  className="input-control"
-                  value={profile.customLat ?? 0}
-                  onChange={(e) => {
-                    onProfileChange({ ...profile, customLat: Number(e.target.value) });
-                  }}
-                />
-              </div>
-              <div className="field-group">
-                <label htmlFor="custom-lon" className="field-label">
-                  Longitude
-                </label>
-                <input
-                  id="custom-lon"
-                  type="number"
-                  step="0.01"
-                  min={-180}
-                  max={180}
-                  className="input-control"
-                  value={profile.customLon ?? 0}
-                  onChange={(e) => {
-                    onProfileChange({ ...profile, customLon: Number(e.target.value) });
-                  }}
-                />
-              </div>
+              <NumberField
+                id="custom-lat"
+                label="Latitude"
+                value={profile.customLat ?? 0}
+                min={-90}
+                max={90}
+                step="0.01"
+                onChange={(val) => {
+                  onProfileChange({ ...profile, customLat: Math.min(90, Math.max(-90, val || 0)) });
+                }}
+              />
+              <NumberField
+                id="custom-lon"
+                label="Longitude"
+                value={profile.customLon ?? 0}
+                min={-180}
+                max={180}
+                step="0.01"
+                onChange={(val) => {
+                  onProfileChange({ ...profile, customLon: Math.min(180, Math.max(-180, val || 0)) });
+                }}
+              />
             </div>
           </div>
         )}
@@ -198,190 +290,103 @@ export function LocationProfilePanel({
         </fieldset>
 
         <div className="field-row">
-          <div className="field-group">
-            <label htmlFor="household-size" className="field-label">
-              People in Home
-            </label>
-            <input
-              id="household-size"
-              type="number"
-              min={1}
-              max={12}
-              className="input-control"
-              value={profile.householdSize}
-              onChange={(e) => {
-                onProfileChange({
-                  ...profile,
-                  householdSize: Math.min(12, Math.max(1, Number(e.target.value) || 1)),
-                });
-              }}
-            />
-          </div>
-
-          <div className="field-group">
-            <label htmlFor="housing-type" className="field-label">
-              Home Type
-            </label>
-            <select
-              id="housing-type"
-              className="input-control"
-              value={profile.housingType}
-              onChange={(e) => {
-                onProfileChange({ ...profile, housingType: e.target.value as HousingType });
-              }}
-            >
-              <option value="apartment">Apartment</option>
-              <option value="townhouse">Townhouse</option>
-              <option value="detached_house">Detached House</option>
-              <option value="shared_building">Shared Building</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="field-row">
-          <div className="field-group">
-            <label htmlFor="room-area" className="field-label">
-              Primary Room (m²)
-            </label>
-            <input
-              id="room-area"
-              type="number"
-              min={8}
-              max={300}
-              className="input-control"
-              value={profile.roomAreaM2}
-              onChange={(e) => {
-                onProfileChange({
-                  ...profile,
-                  roomAreaM2: Math.min(300, Math.max(8, Number(e.target.value) || 20)),
-                });
-              }}
-            />
-          </div>
-
-          <div className="field-group">
-            <label htmlFor="ceiling-height" className="field-label">
-              Ceiling (m)
-            </label>
-            <input
-              id="ceiling-height"
-              type="number"
-              step="0.1"
-              min={2.0}
-              max={5.0}
-              className="input-control"
-              value={profile.ceilingHeightM}
-              onChange={(e) => {
-                onProfileChange({
-                  ...profile,
-                  ceilingHeightM: Math.min(5, Math.max(2, Number(e.target.value) || 2.8)),
-                });
-              }}
-            />
-          </div>
-        </div>
-
-        <div className="field-row">
-          <div className="field-group">
-            <label htmlFor="commute-mode" className="field-label">
-              Primary Commute
-            </label>
-            <select
-              id="commute-mode"
-              className="input-control"
-              value={profile.commuteMode}
-              onChange={(e) => {
-                onProfileChange({ ...profile, commuteMode: e.target.value as CommuteMode });
-              }}
-            >
-              <option value="petrol_car">Petrol Car</option>
-              <option value="diesel_car">Diesel Car</option>
-              <option value="two_wheeler">Two-Wheeler</option>
-              <option value="public_transit">Public Transit</option>
-              <option value="bicycle_walk">Walk / Cycle</option>
-              <option value="remote_wfh">Remote / WFH</option>
-            </select>
-          </div>
-
-          <div className="field-group">
-            <label htmlFor="commute-km" className="field-label">
-              Daily Distance (km)
-            </label>
-            <input
-              id="commute-km"
-              type="number"
-              min={0}
-              max={150}
-              className="input-control"
-              value={profile.dailyCommuteKm}
-              onChange={(e) => {
-                onProfileChange({
-                  ...profile,
-                  dailyCommuteKm: Math.min(150, Math.max(0, Number(e.target.value) || 0)),
-                });
-              }}
-            />
-          </div>
-        </div>
-
-        <div className="field-row">
-          <div className="field-group">
-            <label htmlFor="cooking-fuel" className="field-label">
-              Cooking Fuel
-            </label>
-            <select
-              id="cooking-fuel"
-              className="input-control"
-              value={profile.cookingFuel}
-              onChange={(e) => {
-                onProfileChange({ ...profile, cookingFuel: e.target.value as CookingFuel });
-              }}
-            >
-              <option value="gas_lpg">LPG Cylinder Gas</option>
-              <option value="piped_gas">Piped Natural Gas</option>
-              <option value="induction_electric">Electric / Induction</option>
-              <option value="biomass_wood">Biomass / Wood</option>
-            </select>
-          </div>
-
-          <div className="field-group">
-            <label htmlFor="heating-source" className="field-label">
-              Winter Heating
-            </label>
-            <select
-              id="heating-source"
-              className="input-control"
-              value={profile.heatingSource}
-              onChange={(e) => {
-                onProfileChange({ ...profile, heatingSource: e.target.value as HeatingSource });
-              }}
-            >
-              <option value="gas_furnace">Gas Furnace</option>
-              <option value="electric_heat_pump">Electric Heat Pump</option>
-              <option value="wood_fireplace">Wood Fireplace / Stove</option>
-              <option value="coal_stove">Coal Stove</option>
-              <option value="district_heating">District Heating</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="field-group">
-          <label htmlFor="budget-tier" className="field-label">
-            Solution Budget Preference
-          </label>
-          <select
-            id="budget-tier"
-            className="input-control"
-            value={profile.budgetTier}
-            onChange={(e) => {
-              onProfileChange({ ...profile, budgetTier: e.target.value as BudgetTier });
+          <NumberField
+            id="household-size"
+            label="People in Home"
+            value={profile.householdSize}
+            min={1}
+            max={12}
+            onChange={(val) => {
+              onProfileChange({ ...profile, householdSize: Math.min(12, Math.max(1, val || 1)) });
             }}
-          >
-            <option value="zero_cost">Zero-Cost Behavioral &amp; Sealing First</option>
-            <option value="low_cost">Low-Cost DIY ($10–$80 Filters/Swaps)</option>
-            <option value="moderate">Moderate Clean-Tech Upgrades</option>
-          </select>
+          />
+          <SelectField
+            id="housing-type"
+            label="Home Type"
+            value={profile.housingType}
+            options={HOUSING_OPTIONS}
+            onChange={(val) => {
+              onProfileChange({ ...profile, housingType: val });
+            }}
+          />
         </div>
+
+        <div className="field-row">
+          <NumberField
+            id="room-area"
+            label="Primary Room (m²)"
+            value={profile.roomAreaM2}
+            min={8}
+            max={300}
+            onChange={(val) => {
+              onProfileChange({ ...profile, roomAreaM2: Math.min(300, Math.max(8, val || 20)) });
+            }}
+          />
+          <NumberField
+            id="ceiling-height"
+            label="Ceiling (m)"
+            value={profile.ceilingHeightM}
+            min={2.0}
+            max={5.0}
+            step="0.1"
+            onChange={(val) => {
+              onProfileChange({ ...profile, ceilingHeightM: Math.min(5, Math.max(2, val || 2.8)) });
+            }}
+          />
+        </div>
+
+        <div className="field-row">
+          <SelectField
+            id="commute-mode"
+            label="Primary Commute"
+            value={profile.commuteMode}
+            options={COMMUTE_OPTIONS}
+            onChange={(val) => {
+              onProfileChange({ ...profile, commuteMode: val });
+            }}
+          />
+          <NumberField
+            id="commute-km"
+            label="Daily Distance (km)"
+            value={profile.dailyCommuteKm}
+            min={0}
+            max={150}
+            onChange={(val) => {
+              onProfileChange({ ...profile, dailyCommuteKm: Math.min(150, Math.max(0, val || 0)) });
+            }}
+          />
+        </div>
+
+        <div className="field-row">
+          <SelectField
+            id="cooking-fuel"
+            label="Cooking Fuel"
+            value={profile.cookingFuel}
+            options={COOKING_OPTIONS}
+            onChange={(val) => {
+              onProfileChange({ ...profile, cookingFuel: val });
+            }}
+          />
+          <SelectField
+            id="heating-source"
+            label="Winter Heating"
+            value={profile.heatingSource}
+            options={HEATING_OPTIONS}
+            onChange={(val) => {
+              onProfileChange({ ...profile, heatingSource: val });
+            }}
+          />
+        </div>
+
+        <SelectField
+          id="budget-tier"
+          label="Solution Budget Preference"
+          value={profile.budgetTier}
+          options={BUDGET_OPTIONS}
+          onChange={(val) => {
+            onProfileChange({ ...profile, budgetTier: val });
+          }}
+        />
 
         <div className="field-group">
           <label htmlFor="lifestyle-note" className="field-label">

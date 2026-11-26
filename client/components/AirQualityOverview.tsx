@@ -11,6 +11,7 @@ import {
 import { formatHourRange, WHO_PM25_24H_GUIDELINE_UG_M3 } from '../../api/_shared/physics.js';
 import type { AirQualitySnapshot, AqiCategory } from '../../api/_shared/types.js';
 import { AccessibleChartTable } from './AccessibleChartTable.js';
+import { TimeSeriesChart } from './TimeSeriesChart.js';
 
 interface AirQualityOverviewProps {
   snapshot: AirQualitySnapshot;
@@ -36,31 +37,6 @@ function getCategoryMeta(category: AqiCategory): { label: string; icon: 'good' |
 export function AirQualityOverview({ snapshot }: AirQualityOverviewProps) {
   const { current, hourly, bestVentilationWindow, peakInversionWindow } = snapshot;
   const meta = getCategoryMeta(current.category);
-
-  // Build responsive SVG polyline coordinates (640 x 190 viewBox)
-  const width = 640;
-  const height = 190;
-  const padL = 44;
-  const padR = 20;
-  const padT = 18;
-  const padB = 28;
-  const plotW = width - padL - padR;
-  const plotH = height - padT - padB;
-
-  const maxPm25 = Math.max(40, ...hourly.map((h) => h.pm25), WHO_PM25_24H_GUIDELINE_UG_M3 * 1.5);
-  const maxPbl = Math.max(400, ...hourly.map((h) => h.boundaryLayerM));
-
-  const xForHour = (idx: number) => padL + (idx / Math.max(1, hourly.length - 1)) * plotW;
-  const yForPm25 = (val: number) => padT + plotH - (val / maxPm25) * plotH;
-  const yForPbl = (val: number) => padT + plotH - (val / maxPbl) * plotH;
-
-  const pm25Points = hourly
-    .map((h, i) => `${xForHour(i).toFixed(1)},${yForPm25(h.pm25).toFixed(1)}`)
-    .join(' ');
-  const pblPoints = hourly
-    .map((h, i) => `${xForHour(i).toFixed(1)},${yForPbl(h.boundaryLayerM).toFixed(1)}`)
-    .join(' ');
-  const whoY = yForPm25(WHO_PM25_24H_GUIDELINE_UG_M3);
 
   const tableRows = hourly.map((h) => [
     `${String(h.hour).padStart(2, '0')}:00`,
@@ -157,62 +133,44 @@ export function AirQualityOverview({ snapshot }: AirQualityOverviewProps) {
 
       <AccessibleChartTable
         title="24-Hour Winter Smog & Boundary-Layer Profile"
-        summary={`Solid teal line tracks hourly PM2.5 (µg/m³); dashed slate line tracks Boundary Layer Height (m). Lowest smog occurs at ${formatHourRange(bestVentilationWindow.startHour, bestVentilationWindow.endHour)}.`}
+        summary={`Solid blue line tracks hourly PM2.5 (µg/m³); dashed slate line tracks Boundary Layer Height (×10 m). Lowest smog occurs at ${formatHourRange(bestVentilationWindow.startHour, bestVentilationWindow.endHour)}.`}
         tableCaption={`Hourly air quality and thermal inversion metrics for ${snapshot.locationName}`}
         headers={['Hour', 'US AQI', 'PM2.5', 'PM10', 'NO2', 'PBL Height', 'Wind', 'Inversion Risk']}
         rows={tableRows}
       >
-        <svg
-          className="chart-svg"
-          viewBox={`0 0 ${width} ${height}`}
-          role="img"
-          aria-label={`24-hour chart for ${snapshot.locationName}. Peak PM2.5 reaches ${peakInversionWindow.peakPm25} micrograms per cubic meter while safest window averages ${bestVentilationWindow.avgPm25}.`}
-        >
-          <title>24-Hour PM2.5 and Boundary Layer Height Chart</title>
-          <desc>{snapshot.winterSmogDriverSummary}</desc>
-
-          <line x1={padL} y1={padT} x2={padL} y2={height - padB} stroke="#64748b" strokeWidth="1.5" />
-          <line
-            x1={padL}
-            y1={height - padB}
-            x2={width - padR}
-            y2={height - padB}
-            stroke="#64748b"
-            strokeWidth="1.5"
-          />
-
-          <line
-            x1={padL}
-            y1={whoY}
-            x2={width - padR}
-            y2={whoY}
-            stroke="#059669"
-            strokeWidth="1.5"
-            strokeDasharray="6 4"
-          />
-          <text x={padL + 4} y={Math.max(14, whoY - 4)} fontSize="11" fill="#065f46" fontWeight="700">
-            WHO 24h Safe (15 µg/m³)
-          </text>
-
-          <polyline fill="none" stroke="#64748b" strokeWidth="2" strokeDasharray="4 4" points={pblPoints} />
-          <polyline fill="none" stroke="#0b4f6c" strokeWidth="3" points={pm25Points} />
-
-          <text x={padL} y={height - 8} fontSize="11" fill="#334155">
-            00:00
-          </text>
-          <text x={padL + plotW * 0.25 - 14} y={height - 8} fontSize="11" fill="#334155">
-            06:00
-          </text>
-          <text x={padL + plotW * 0.5 - 14} y={height - 8} fontSize="11" fill="#334155">
-            12:00
-          </text>
-          <text x={padL + plotW * 0.75 - 14} y={height - 8} fontSize="11" fill="#334155">
-            18:00
-          </text>
-          <text x={width - padR - 32} y={height - 8} fontSize="11" fill="#334155">
-            23:00
-          </text>
-        </svg>
+        <TimeSeriesChart
+          ariaLabel={`24-hour chart for ${snapshot.locationName}. Peak PM2.5 reaches ${peakInversionWindow.peakPm25} micrograms per cubic meter while safest window averages ${bestVentilationWindow.avgPm25}.`}
+          xValues={hourly.map((h) => h.hour)}
+          xMin={0}
+          xMax={23}
+          xTicks={[0, 6, 12, 18, 23].map((hour) => ({
+            value: hour,
+            label: `${String(hour).padStart(2, '0')}:00`,
+          }))}
+          series={[
+            {
+              id: 'pm25',
+              label: 'Hourly PM2.5 (µg/m³)',
+              color: '#0b4f6c',
+              values: hourly.map((h) => h.pm25),
+            },
+            {
+              id: 'pbl',
+              label: 'Mixing Layer (×10 m)',
+              color: '#64748b',
+              strokeDasharray: '5 4',
+              values: hourly.map((h) => Math.round(h.boundaryLayerM / 10)),
+            },
+          ]}
+          threshold={{
+            value: WHO_PM25_24H_GUIDELINE_UG_M3,
+            label: `WHO 24h Safe (${WHO_PM25_24H_GUIDELINE_UG_M3} µg/m³)`,
+            color: '#059669',
+            strokeDasharray: '6 4',
+          }}
+          yAxisUnitLabel="µg/m³ / ×10m"
+          yMaxFloor={40}
+        />
       </AccessibleChartTable>
     </section>
   );

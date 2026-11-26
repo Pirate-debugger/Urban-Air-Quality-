@@ -6,6 +6,7 @@ import type {
   TailoredAdvisoryPlan,
 } from '../../api/_shared/types.js';
 import { AccessibleChartTable } from './AccessibleChartTable.js';
+import { TimeSeriesChart } from './TimeSeriesChart.js';
 
 interface IndoorHacksTabProps {
   plan: TailoredAdvisoryPlan;
@@ -40,30 +41,6 @@ export function IndoorHacksTab({
   onSimulationChange,
 }: IndoorHacksTabProps) {
   const curve = impactLedger.decayCurve;
-  const width = 620;
-  const height = 185;
-  const padL = 44;
-  const padR = 20;
-  const padT = 18;
-  const padB = 28;
-  const plotW = width - padL - padR;
-  const plotH = height - padT - padB;
-
-  const maxVal = Math.max(
-    40,
-    ...curve.map((p) => Math.max(p.baselinePm25, p.withHackPm25, p.whoGuidelinePm25)),
-  );
-  const xForMin = (min: number) => padL + (min / 180) * plotW;
-  const yForVal = (val: number) => padT + plotH - (val / maxVal) * plotH;
-
-  const basePoints = curve
-    .map((p) => `${xForMin(p.minute).toFixed(1)},${yForVal(p.baselinePm25).toFixed(1)}`)
-    .join(' ');
-  const hackPoints = curve
-    .map((p) => `${xForMin(p.minute).toFixed(1)},${yForVal(p.withHackPm25).toFixed(1)}`)
-    .join(' ');
-  const whoY = yForVal(15);
-
   const roomVolumeM3 = Math.round(profile.roomAreaM2 * profile.ceilingHeightM);
   const ach = ((filterCadrCfm * 1.699) / Math.max(18, roomVolumeM3)).toFixed(1);
   const finalCurvePoint = curve.at(-1);
@@ -192,46 +169,40 @@ export function IndoorHacksTab({
             `${pt.whoGuidelinePm25} µg/m³`,
           ])}
         >
-          <svg
-            className="chart-svg"
-            viewBox={`0 0 ${width} ${height}`}
-            role="img"
-            aria-label={`Indoor PM2.5 decay curve over 180 minutes. Filtered concentration reaches ${finalCurvePoint?.withHackPm25 ?? 0} micrograms per cubic meter compared to ${finalCurvePoint?.baselinePm25 ?? 0} unfiltered.`}
-          >
-            <title>Indoor PM2.5 Decay Curve</title>
-            <desc>
-              Exponential decay comparison of indoor particulate matter with filtration vs baseline.
-            </desc>
-            <line x1={padL} y1={padT} x2={padL} y2={height - padB} stroke="#64748b" strokeWidth="1.5" />
-            <line
-              x1={padL}
-              y1={height - padB}
-              x2={width - padR}
-              y2={height - padB}
-              stroke="#64748b"
-              strokeWidth="1.5"
-            />
-            <line
-              x1={padL}
-              y1={whoY}
-              x2={width - padR}
-              y2={whoY}
-              stroke="#059669"
-              strokeWidth="1.5"
-              strokeDasharray="6 4"
-            />
-            <polyline fill="none" stroke="#c2410c" strokeWidth="2.5" strokeDasharray="5 4" points={basePoints} />
-            <polyline fill="none" stroke="#0f766e" strokeWidth="3" points={hackPoints} />
-            <text x={padL} y={height - 8} fontSize="11" fill="#334155">
-              0 min
-            </text>
-            <text x={padL + plotW * 0.5 - 18} y={height - 8} fontSize="11" fill="#334155">
-              90 min
-            </text>
-            <text x={width - padR - 42} y={height - 8} fontSize="11" fill="#334155">
-              180 min
-            </text>
-          </svg>
+          <TimeSeriesChart
+            ariaLabel={`Indoor PM2.5 decay curve over 180 minutes. Filtered concentration reaches ${finalCurvePoint?.withHackPm25 ?? 0} micrograms per cubic meter compared to ${finalCurvePoint?.baselinePm25 ?? 0} unfiltered.`}
+            xValues={curve.map((p) => p.minute)}
+            xMin={0}
+            xMax={180}
+            xTicks={[
+              { value: 0, label: '0 min' },
+              { value: 90, label: '90 min' },
+              { value: 180, label: '180 min' },
+            ]}
+            series={[
+              {
+                id: 'withHack',
+                label: 'With IAQ Hack (µg/m³)',
+                color: '#0f766e',
+                values: curve.map((p) => p.withHackPm25),
+              },
+              {
+                id: 'baseline',
+                label: 'Unfiltered Baseline (µg/m³)',
+                color: '#c2410c',
+                strokeDasharray: '5 4',
+                values: curve.map((p) => p.baselinePm25),
+              },
+            ]}
+            threshold={{
+              value: 15,
+              label: 'WHO 24h Safe (15 µg/m³)',
+              color: '#059669',
+              strokeDasharray: '6 4',
+            }}
+            yAxisUnitLabel="µg/m³ PM2.5"
+            yMaxFloor={40}
+          />
         </AccessibleChartTable>
       </div>
 

@@ -144,7 +144,7 @@ export function AssistantChatPanel({ profile, locationName }: AssistantChatPanel
         tabIndex={0}
       >
         <div role="log" aria-live="polite" className="form-stack">
-          {turns.map((turn) => (
+          {turns.map((turn, turnIdx) => (
             <div
               key={turn.id}
               className={`chat-bubble ${turn.role === 'user' ? 'chat-bubble--user' : 'chat-bubble--assistant'}`}
@@ -160,6 +160,23 @@ export function AssistantChatPanel({ profile, locationName }: AssistantChatPanel
                   <div className="why-box">
                     <strong>Impact Note:</strong> {turn.replyMeta.estimatedImpactNote}
                   </div>
+                  {turnIdx === turns.length - 1 && turn.replyMeta.suggestedFollowUps.length > 0 && (
+                    <div className="quick-prompts" aria-label="Follow-up questions">
+                      {turn.replyMeta.suggestedFollowUps.map((followUp) => (
+                        <button
+                          key={followUp}
+                          type="button"
+                          className="btn btn--secondary"
+                          disabled={isSending}
+                          onClick={() => {
+                            void sendQuestion(followUp);
+                          }}
+                        >
+                          {followUp}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </>
               )}
             </div>

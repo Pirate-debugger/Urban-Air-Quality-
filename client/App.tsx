@@ -17,6 +17,7 @@ import {
 import { AirQualityOverview } from './components/AirQualityOverview.js';
 import { AssistantChatPanel } from './components/AssistantChatPanel.js';
 import { CommunityHubTab } from './components/CommunityHubTab.js';
+import { ErrorBoundary } from './components/ErrorBoundary.js';
 import { HeaderBar } from './components/HeaderBar.js';
 import { IndoorHacksTab } from './components/IndoorHacksTab.js';
 import { LocationProfilePanel } from './components/LocationProfilePanel.js';
@@ -97,11 +98,11 @@ export function App() {
       try {
         const result = await generateTailoredPlan(targetProfile, controller.signal);
         applyPlanResponse(result);
+        setIsGenerating(false);
       } catch (err: unknown) {
         if (err instanceof DOMException && err.name === 'AbortError') return;
         const message = err instanceof Error ? err.message : 'Unable to generate air quality plan.';
         setErrorMsg(message);
-      } finally {
         setIsGenerating(false);
       }
     },
@@ -260,16 +261,19 @@ export function App() {
             </div>
           )}
 
-          {snapshot ? (
-            <AirQualityOverview snapshot={snapshot} />
-          ) : (
-            <section className="card" aria-busy="true" aria-label="Loading air quality snapshot">
-              <p>Loading regional air quality and thermal inversion telemetry...</p>
-            </section>
-          )}
+          <ErrorBoundary fallbackTitle="Air quality display encountered an error">
+            {snapshot ? (
+              <AirQualityOverview snapshot={snapshot} />
+            ) : (
+              <section className="card" aria-busy="true" aria-label="Loading air quality snapshot">
+                <p>Loading regional air quality and thermal inversion telemetry...</p>
+              </section>
+            )}
+          </ErrorBoundary>
 
           {plan && snapshot && impactLedger && (
-            <section className="card" aria-labelledby="workspace-tabs-heading">
+            <ErrorBoundary fallbackTitle="Action workspace encountered an error">
+              <section className="card" aria-labelledby="workspace-tabs-heading">
               <h2 id="workspace-tabs-heading" className="section-heading">
                 Tailored Family &amp; Community Action Workspace
               </h2>
@@ -378,7 +382,8 @@ export function App() {
                   <AssistantChatPanel profile={profile} locationName={snapshot.locationName} />
                 )}
               </div>
-            </section>
+              </section>
+            </ErrorBoundary>
           )}
         </div>
       </main>
