@@ -51,6 +51,9 @@ describe('Fastify API & Security Integration Tests', () => {
     expect(res.statusCode).toBe(200);
     expect(res.headers['x-content-type-options']).toBe('nosniff');
     expect(res.headers['x-frame-options']).toBe('DENY');
+    expect(res.headers['permissions-policy']).toContain('camera=()');
+    expect(res.headers['x-dns-prefetch-control']).toBe('off');
+    expect(res.headers['cross-origin-opener-policy']).toBe('same-origin');
     expect(res.headers['content-security-policy']).toContain("default-src 'self'");
     expect(res.headers['x-powered-by']).toBeUndefined();
 

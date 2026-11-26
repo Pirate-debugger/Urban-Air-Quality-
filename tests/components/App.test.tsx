@@ -5,6 +5,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { App } from '../../client/App.js';
 import { ApiClientError, fetchAirQuality } from '../../client/api/client.js';
 import { AirQualityOverview } from '../../client/components/AirQualityOverview.js';
+import { AssistantChatPanel } from '../../client/components/AssistantChatPanel.js';
+import { CommunityHubTab } from '../../client/components/CommunityHubTab.js';
+import { ErrorBoundary } from '../../client/components/ErrorBoundary.js';
+import { HeaderBar } from '../../client/components/HeaderBar.js';
+import { IndoorHacksTab } from '../../client/components/IndoorHacksTab.js';
+import { SustainableSwapsTab } from '../../client/components/SustainableSwapsTab.js';
+import { TimeSeriesChart } from '../../client/components/TimeSeriesChart.js';
 import { buildApp } from '../../api/_server/app.js';
 import type { AppConfig } from '../../api/_server/config.js';
 import { getCityPresetById } from '../../api/_shared/cities.js';
@@ -120,13 +127,20 @@ describe('AeroShield App Component & WCAG Accessibility Suite', () => {
     expect(screen.getByRole('table')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /hide data table/i }));
 
+    // Also test clearing numeric inputs falls back cleanly
+    fireEvent.change(screen.getByLabelText(/people in home/i), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(/primary room/i), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(/ceiling \(m\)/i), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(/daily distance/i), { target: { value: '' } });
+
     // Run axe-core on initial Routine tab
     const routineAxe = await axe.run(container);
     expect(routineAxe.violations).toEqual([]);
 
-    // Keyboard End -> Home -> ArrowRight navigation across tabs
+    // Keyboard End -> Home -> unhandled key -> ArrowRight navigation across tabs
     const routineTab = screen.getByRole('tab', { name: /daily routine/i });
     routineTab.focus();
+    await user.keyboard('{Escape}');
     await user.keyboard('{End}');
     expect(screen.getByRole('tab', { name: /ask genai advisor/i })).toHaveAttribute(
       'aria-selected',
@@ -179,7 +193,7 @@ describe('AeroShield App Component & WCAG Accessibility Suite', () => {
     const communityAxe = await axe.run(container);
     expect(communityAxe.violations).toEqual([]);
 
-    // Ask GenAI Advisor interactions (fast mode + quick prompt + custom question)
+    // Ask GenAI Advisor interactions (fast mode + quick prompt + custom question + follow-up button)
     communityTab.focus();
     await user.keyboard('{ArrowRight}');
     await user.selectOptions(screen.getByLabelText(/model speed \/ depth/i), 'fast');
@@ -195,12 +209,315 @@ describe('AeroShield App Component & WCAG Accessibility Suite', () => {
       expect(screen.getByText(/fit-checked N95\/FFP2\/KF94/i)).toBeInTheDocument();
     });
 
+    // Click rendered follow-up suggestion chip on latest assistant turn
+    await user.click(screen.getByRole('button', { name: /How fast will a DIY Corsi-Rosenthal box/i }));
+    await waitFor(() => {
+      expect(screen.getAllByText(/Impact Note:/i)).toHaveLength(3);
+    });
+
+    // ArrowLeft keyboard wrap from Indoor back to Routine
+    const assistantTab = screen.getByRole('tab', { name: /ask genai advisor/i });
+    assistantTab.focus();
+    await user.keyboard('{ArrowLeft}');
+    expect(communityTab).toHaveAttribute('aria-selected', 'true');
+
     const chatAxe = await axe.run(container);
     expect(chatAxe.violations).toEqual([]);
+  }, 15_000);
+
+  it('renders HeaderBar live badges, IndoorHacksTab custom/no-safe branches, Community error alert, and ErrorBoundary recovery', async () => {
+    const user = userEvent.setup();
+    const snapshot = buildRegionalWinterSnapshot(getCityPresetById('delhi_ncr'));
+
+    const { rerender } = render(
+      <HeaderBar
+        engine="gemini-3.8-flash"
+        snapshot={{ ...snapshot, source: 'open_meteo_live' }}
+        cacheHit={true}
+      />,
+    );
+    expect(screen.getByText(/GenAI Live \(gemini-3\.8-flash\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Live Open-Meteo AQ \(Cached\)/i)).toBeInTheDocument();
+
+    // Test ErrorBoundary fallback and recovery
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    let shouldThrow = true;
+    function FlakyWidget() {
+      if (shouldThrow) {
+        throw new Error('Transient panel failure');
+      }
+      return <p>Recovered successfully</p>;
+    }
+    rerender(
+      <ErrorBoundary fallbackTitle="Test Panel Error">
+        <FlakyWidget />
+      </ErrorBoundary>,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Transient panel failure');
+    shouldThrow = false;
+    await user.click(screen.getByRole('button', { name: /try recovering panel/i }));
+    expect(screen.getByText('Recovered successfully')).toBeInTheDocument();
+    errorSpy.mockRestore();
+
+    // Test IndoorHacksTab with null minutesToWhoSafeIndoor + custom CADR (260)
+    rerender(
+      <IndoorHacksTab
+        plan={{
+          generatedAtIso: new Date().toISOString(),
+          engine: 'physics_fallback',
+          modelLabel: 'Physics Engine',
+          cacheHit: false,
+          executiveSummary: 'Summary',
+          inversionScienceExplainer: 'Explainer',
+          familyProtectionAlerts: ['Alert'],
+          routineBlocks: [],
+          indoorHacks: [
+            {
+              id: 'h1',
+              title: 'Sealing Envelope',
+              category: 'sealing',
+              costTier: 'zero_cost',
+              estimatedCostUsd: '$0',
+              steps: ['Seal doors'],
+              pm25ReductionPct: 35,
+              directImpactExplanation: 'Cuts infiltration.',
+            },
+          ],
+          sustainableSwaps: [],
+          impactLedger: {
+            baselineDailyInhaledUg: 500,
+            optimizedDailyInhaledUg: 420,
+            inhaledReductionUg: 80,
+            inhaledReductionPct: 16,
+            cigaretteEquivBefore: 1.6,
+            cigaretteEquivAfter: 1.3,
+            cigaretteEquivAvoided: 0.3,
+            dailyPm25EmissionsAvoidedG: 1,
+            dailyNoxEmissionsAvoidedG: 2,
+            dailyCo2eAvoidedKg: 0.5,
+            winterSeasonCo2eAvoidedKg: 45,
+            monthlyNetSavingsUsd: 10,
+            minutesToWhoSafeIndoor: null,
+            decayCurve: [
+              { minute: 0, baselinePm25: 120, withHackPm25: 120, whoGuidelinePm25: 15 },
+              { minute: 180, baselinePm25: 100, withHackPm25: 42, whoGuidelinePm25: 15 },
+            ],
+          },
+        }}
+        profile={{
+          cityId: 'delhi_ncr',
+          householdSize: 2,
+          sensitivities: ['general'],
+          housingType: 'apartment',
+          roomAreaM2: 30,
+          ceilingHeightM: 2.8,
+          commuteMode: 'public_transit',
+          dailyCommuteKm: 5,
+          cookingFuel: 'induction_electric',
+          heatingSource: 'electric_heat_pump',
+          budgetTier: 'zero_cost',
+        }}
+        snapshot={snapshot}
+        impactLedger={{
+          baselineDailyInhaledUg: 500,
+          optimizedDailyInhaledUg: 420,
+          inhaledReductionUg: 80,
+          inhaledReductionPct: 16,
+          cigaretteEquivBefore: 1.6,
+          cigaretteEquivAfter: 1.3,
+          cigaretteEquivAvoided: 0.3,
+          dailyPm25EmissionsAvoidedG: 1,
+          dailyNoxEmissionsAvoidedG: 2,
+          dailyCo2eAvoidedKg: 0.5,
+          winterSeasonCo2eAvoidedKg: 45,
+          monthlyNetSavingsUsd: 10,
+          minutesToWhoSafeIndoor: null,
+          decayCurve: [
+            { minute: 0, baselinePm25: 120, withHackPm25: 120, whoGuidelinePm25: 15 },
+            { minute: 180, baselinePm25: 100, withHackPm25: 42, whoGuidelinePm25: 15 },
+          ],
+        }}
+        filterCadrCfm={260}
+        weatherSealed={false}
+        indoorSourceActive={false}
+        onSimulationChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/Needs higher CADR \/ sealing/i)).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Custom \(260 CFM\)/i })).toBeInTheDocument();
+
+    // Test CommunityHubTab, AssistantChatPanel, and App error alert handling when API rejects
+    const originalFetch = globalThis.fetch;
+    try {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response(JSON.stringify({ error: { message: 'Down' } }), { status: 500 })),
+      );
+      rerender(<CommunityHubTab cityId="delhi_ncr" cityName="New Delhi / NCR" />);
+      await waitFor(() => {
+        expect(screen.getByRole('alert')).toHaveTextContent(/Unable to update neighborhood projection/i);
+      });
+
+      rerender(
+        <AssistantChatPanel
+          profile={{
+            cityId: 'delhi_ncr',
+            householdSize: 2,
+            sensitivities: ['general'],
+            housingType: 'apartment',
+            roomAreaM2: 30,
+            ceilingHeightM: 2.8,
+            commuteMode: 'public_transit',
+            dailyCommuteKm: 5,
+            cookingFuel: 'induction_electric',
+            heatingSource: 'electric_heat_pump',
+            budgetTier: 'zero_cost',
+          }}
+          locationName="New Delhi / NCR"
+        />,
+      );
+      await user.click(screen.getByRole('button', { name: /When is the safest 15-minute window/i }));
+      await waitFor(() => {
+        expect(screen.getByRole('alert')).toHaveTextContent('Down');
+      });
+
+      rerender(<App />);
+      await waitFor(() => {
+        expect(screen.getByRole('alert')).toHaveTextContent('Down');
+      });
+    } finally {
+      vi.stubGlobal('fetch', originalFetch);
+    }
+
+    // Also test IndoorHacksTab empty decayCurve fallback branch
+    rerender(
+      <IndoorHacksTab
+        plan={{
+          generatedAtIso: new Date().toISOString(),
+          engine: 'physics_fallback',
+          modelLabel: 'Physics Engine',
+          cacheHit: false,
+          executiveSummary: 'Summary',
+          inversionScienceExplainer: 'Explainer',
+          familyProtectionAlerts: ['Alert'],
+          routineBlocks: [],
+          indoorHacks: [],
+          sustainableSwaps: [],
+          impactLedger: {
+            baselineDailyInhaledUg: 500,
+            optimizedDailyInhaledUg: 420,
+            inhaledReductionUg: 80,
+            inhaledReductionPct: 16,
+            cigaretteEquivBefore: 1.6,
+            cigaretteEquivAfter: 1.3,
+            cigaretteEquivAvoided: 0.3,
+            dailyPm25EmissionsAvoidedG: 1,
+            dailyNoxEmissionsAvoidedG: 2,
+            dailyCo2eAvoidedKg: 0.5,
+            winterSeasonCo2eAvoidedKg: 45,
+            monthlyNetSavingsUsd: 10,
+            minutesToWhoSafeIndoor: null,
+            decayCurve: [],
+          },
+        }}
+        profile={{
+          cityId: 'delhi_ncr',
+          householdSize: 2,
+          sensitivities: ['general'],
+          housingType: 'apartment',
+          roomAreaM2: 30,
+          ceilingHeightM: 2.8,
+          commuteMode: 'public_transit',
+          dailyCommuteKm: 5,
+          cookingFuel: 'induction_electric',
+          heatingSource: 'electric_heat_pump',
+          budgetTier: 'zero_cost',
+        }}
+        snapshot={snapshot}
+        impactLedger={{
+          baselineDailyInhaledUg: 500,
+          optimizedDailyInhaledUg: 420,
+          inhaledReductionUg: 80,
+          inhaledReductionPct: 16,
+          cigaretteEquivBefore: 1.6,
+          cigaretteEquivAfter: 1.3,
+          cigaretteEquivAvoided: 0.3,
+          dailyPm25EmissionsAvoidedG: 1,
+          dailyNoxEmissionsAvoidedG: 2,
+          dailyCo2eAvoidedKg: 0.5,
+          winterSeasonCo2eAvoidedKg: 45,
+          monthlyNetSavingsUsd: 10,
+          minutesToWhoSafeIndoor: null,
+          decayCurve: [],
+        }}
+        filterCadrCfm={0}
+        weatherSealed={false}
+        indoorSourceActive={false}
+        onSimulationChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/vs 0 µg\/m³ unfiltered baseline/i)).toBeInTheDocument();
   });
 
   it('renders every AQI category banner variant cleanly with non-color labels', () => {
-    const baseSnapshot = buildRegionalWinterSnapshot(getCityPresetById('london'));
+    const snapshot = buildRegionalWinterSnapshot(getCityPresetById('london'));
+    const { rerender } = render(
+      <TimeSeriesChart
+        ariaLabel="Chart without threshold line"
+        xValues={[0, 60, 120]}
+        xMin={0}
+        xMax={120}
+        xTicks={[
+          { value: 0, label: '0' },
+          { value: 120, label: '120' },
+        ]}
+        series={[{ id: 's1', label: 'PM2.5', color: '#0f766e', values: [30, 20, 12] }]}
+        yAxisUnitLabel="ug/m3"
+      />,
+    );
+    expect(screen.getByRole('img', { name: /Chart without threshold line/i })).toBeInTheDocument();
+
+    rerender(
+      <SustainableSwapsTab
+        swaps={[
+          {
+            id: 'swap_cr',
+            domain: 'indoor_air',
+            currentPractice: 'Unfiltered',
+            alternative: 'Run Corsi-Rosenthal filter',
+            feasibilityTier: 'low_cost',
+            dailyPm25AvoidedGrams: 0.2,
+            dailyNoxAvoidedGrams: 0.1,
+            dailyCo2eAvoidedKg: 0.1,
+            dailyInhaledPm25SavedUg: 120,
+            monthlyCostDeltaUsd: 5,
+            directImpactExplanation: 'Cuts indoor smoke.',
+            defaultSelected: true,
+          },
+        ]}
+        selectedSwapIds={['swap_cr']}
+        impactLedger={{
+          baselineDailyInhaledUg: 400,
+          optimizedDailyInhaledUg: 280,
+          inhaledReductionUg: 120,
+          inhaledReductionPct: 30,
+          cigaretteEquivBefore: 1.3,
+          cigaretteEquivAfter: 0.9,
+          cigaretteEquivAvoided: 0.4,
+          dailyPm25EmissionsAvoidedG: 0.2,
+          dailyNoxEmissionsAvoidedG: 0.1,
+          dailyCo2eAvoidedKg: 0.1,
+          winterSeasonCo2eAvoidedKg: 9,
+          monthlyNetSavingsUsd: -5,
+          minutesToWhoSafeIndoor: 45,
+          decayCurve: [],
+        }}
+        onToggleSwap={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/-\$5\/mo net cost/i)).toBeInTheDocument();
+
+    const baseSnapshot = snapshot;
     const categories: readonly AqiCategory[] = [
       'good',
       'moderate',

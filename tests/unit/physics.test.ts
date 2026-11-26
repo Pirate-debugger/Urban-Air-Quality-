@@ -48,6 +48,9 @@ describe('Atmospheric Physics & EPA/WHO Calculations', () => {
     expect(calculatePm10Aqi(54)).toBe(50);
     expect(calculatePm10Aqi(154)).toBe(100);
     expect(calculateCompositeUsAqi(200, 100, 40, 30)).toBe(calculatePm25Aqi(200));
+    expect(calculateCompositeUsAqi(5, 10, 240, 10)).toBeGreaterThan(100);
+    expect(calculateCompositeUsAqi(5, 10, 10, 180)).toBeGreaterThan(100);
+    expect(calculatePm25Aqi(-4)).toBe(0);
     expect(detectDominantPollutant(200, 100, 40, 30)).toBe('PM2.5');
     expect(detectDominantPollutant(5, 300, 10, 10)).toBe('PM10');
     expect(detectDominantPollutant(5, 20, 95, 10)).toBe('NO2');
@@ -83,7 +86,7 @@ describe('Atmospheric Physics & EPA/WHO Calculations', () => {
   });
 
   it('handles edge cases for short hourly arrays in window finders', () => {
-    const preset = CITY_PRESETS[0]!;
+    const preset = CITY_PRESETS[0];
     const full = buildRegionalWinterSnapshot(preset);
     const single = full.hourly.slice(0, 1);
 
@@ -145,5 +148,37 @@ describe('Atmospheric Physics & EPA/WHO Calculations', () => {
     expect(fullLedger.dailyPm25EmissionsAvoidedG).toBeGreaterThan(10);
     expect(zeroLedger.inhaledReductionUg).toBe(0);
     expect(zeroLedger.dailyCo2eAvoidedKg).toBe(0);
+
+    // Sub-threshold initial indoor PM2.5 should report 0 minutes to WHO safe threshold
+    const cleanIndoor = simulateIndoorDecay({
+      outdoorPm25: 10,
+      roomAreaM2: 28,
+      ceilingHeightM: 2.8,
+      filterCadrCfm: 180,
+      weatherSealed: true,
+      indoorSourceActive: false,
+    });
+    expect(cleanIndoor.minutesToWhoSafe).toBe(0);
+
+    // Clean electric/transit profile + coal/piped-gas/furnace variants
+    const coalProfile: HouseholdProfile = {
+      ...BASE_PROFILE,
+      commuteMode: 'public_transit',
+      cookingFuel: 'piped_gas',
+      heatingSource: 'coal_stove',
+    };
+    const coalSwaps = generateSustainableSwaps(coalProfile, snapshot);
+    expect(coalSwaps.some((s) => s.id === 'swap_clean_heating')).toBe(true);
+    expect(coalSwaps.some((s) => s.id === 'swap_induction_kettle')).toBe(true);
+    expect(coalSwaps.some((s) => s.domain === 'commute')).toBe(false);
+
+    const electricProfile: HouseholdProfile = {
+      ...BASE_PROFILE,
+      commuteMode: 'remote_wfh',
+      cookingFuel: 'induction_electric',
+      heatingSource: 'electric_heat_pump',
+    };
+    const electricSwaps = generateSustainableSwaps(electricProfile, snapshot);
+    expect(electricSwaps.map((s) => s.domain)).toEqual(['indoor_air', 'community']);
   });
 });

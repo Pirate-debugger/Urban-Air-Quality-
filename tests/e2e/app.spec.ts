@@ -51,9 +51,12 @@ test.describe('AeroShield End-to-End & WCAG Accessibility Audit', () => {
       .analyze();
     expect(indoorScan.violations).toEqual([]);
 
-    // Choice Impact & Swaps tab
+    // Choice Impact & Swaps tab — toggle a swap and confirm chart legend accessibility
     await page.getByRole('tab', { name: /choice impact & swaps/i }).click();
     await expect(page.getByText(/Direct Impact of Your Active Choices/i)).toBeVisible();
+    const firstSwap = page.getByRole('checkbox').first();
+    await firstSwap.click();
+    await firstSwap.click();
 
     // Community Hub tab
     await page.getByRole('tab', { name: /community hub/i }).click();
@@ -63,6 +66,7 @@ test.describe('AeroShield End-to-End & WCAG Accessibility Audit', () => {
     await page.getByRole('tab', { name: /ask genai advisor/i }).click();
     await page.getByRole('button', { name: /When is the safest 15-minute window/i }).click();
     await expect(page.getByText(/Impact Note:/i).first()).toBeVisible();
+    await expect(page.getByLabel('Follow-up questions').getByRole('button').first()).toBeVisible();
 
     const chatScan = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
