@@ -1,5 +1,7 @@
+import http from 'node:http';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import vercelHandler from '../../api/[...all].js';
 import { buildApp } from '../../server/app.js';
 import type { AppConfig } from '../../server/config.js';
 import type { GenAiClientAdapter } from '../../server/services/geminiService.js';
@@ -419,5 +421,62 @@ describe('Fastify API & Security Integration Tests', () => {
       payload: { profile: VALID_PROFILE, question: '' },
     });
     expect(badAsk.statusCode).toBe(400);
+  });
+
+  it('handles Vercel serverless handler requests including pre-parsed POST bodies', async () => {
+    const server = http.createServer((req, res) => {
+      // Simulate Vercel pre-parsed req.body on POST while keeping GET raw
+      if (req.method === 'POST') {
+        const chunks: Buffer[] = [];
+        req.on('data', (chunk: Buffer) => chunks.push(chunk));
+        req.on('end', () => {
+          const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          Object.assign(req, { body: parsed });
+          void vercelHandler(req, res);
+        });
+        return;
+      }
+      void vercelHandler(req, res);
+    });
+
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', () => {
+        resolve();
+      });
+    });
+
+    try {
+      const addr = server.address();
+      if (!addr || typeof addr === 'string') {
+        throw new Error('Unexpected server address');
+      }
+      const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+      const healthRes = await fetch(`${baseUrl}/api/v1/health`);
+      expect(healthRes.status).toBe(200);
+      const healthBody = (await healthRes.json()) as { status: string };
+      expect(healthBody.status).toBe('ok');
+
+      const simRes = await fetch(`${baseUrl}/api/v1/impact/simulate`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          profile: VALID_PROFILE,
+          selectedSwapIds: ['swap_diy_corsi_rosenthal'],
+          filterCadrCfm: 320,
+          weatherSealed: true,
+          indoorSourceActive: false,
+        }),
+      });
+      expect(simRes.status).toBe(200);
+      const simBody = (await simRes.json()) as { impactLedger: { inhaledReductionPct: number } };
+      expect(simBody.impactLedger.inhaledReductionPct).toBeGreaterThan(0);
+    } finally {
+      await new Promise<void>((resolve) => {
+        server.close(() => {
+          resolve();
+        });
+      });
+    }
   });
 });

@@ -1,5 +1,7 @@
 import fsPromises from 'node:fs/promises';
+import type { IncomingMessage } from 'node:http';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import compress from '@fastify/compress';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
@@ -15,6 +17,7 @@ export interface BuildAppOptions {
   fetchFn?: typeof fetch;
   genAiClient?: GenAiClientAdapter;
   staticDir?: string;
+  serveStatic?: boolean;
   rateLimitMax?: number;
 }
 
@@ -121,6 +124,18 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }),
   });
 
+  app.addHook('preParsing', (request, _reply, payload, done) => {
+    const rawReq = request.raw as IncomingMessage & { body?: unknown };
+    if (rawReq.readableEnded && rawReq.body !== undefined) {
+      const serialized =
+        typeof rawReq.body === 'string' ? rawReq.body : JSON.stringify(rawReq.body);
+      request.headers['content-length'] = String(Buffer.byteLength(serialized));
+      done(null, Readable.from([serialized]));
+      return;
+    }
+    done(null, payload);
+  });
+
   const airQualityService = new AirQualityService(config, options.fetchFn);
   const geminiService = new GeminiAdvisoryService(config, options.genAiClient);
 
@@ -129,7 +144,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const resolvedStaticDir = options.staticDir
     ? path.resolve(options.staticDir)
     : path.resolve(process.cwd(), 'dist', 'client');
-  const hasBuiltClient = await directoryHasIndex(resolvedStaticDir);
+  const shouldServeStatic = options.serveStatic ?? true;
+  const hasBuiltClient = shouldServeStatic ? await directoryHasIndex(resolvedStaticDir) : false;
 
   if (hasBuiltClient) {
     await app.register(fastifyStatic, {
