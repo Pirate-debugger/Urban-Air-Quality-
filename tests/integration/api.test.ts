@@ -1,7 +1,7 @@
 import http from 'node:http';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import vercelHandler from '../../api/[...all].js';
+import vercelHandler from '../../api/index.js';
 import { buildApp } from '../../server/app.js';
 import type { AppConfig } from '../../server/config.js';
 import type { GenAiClientAdapter } from '../../server/services/geminiService.js';
