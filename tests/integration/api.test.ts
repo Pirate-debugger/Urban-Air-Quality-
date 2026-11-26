@@ -395,6 +395,13 @@ describe('Fastify API & Security Integration Tests', () => {
     expect(spaFallback.statusCode).toBe(200);
     expect(spaFallback.body).toContain('OK');
 
+    // Missing index.html in staticDir disables SPA fallback and returns clean 404
+    const emptyStaticDir = path.resolve(import.meta.dirname, '..', 'fixtures', 'static', 'assets');
+    const noIndexApp = await buildApp({ config: BASE_CONFIG, staticDir: emptyStaticDir });
+    apps.push(noIndexApp);
+    const notFoundPage = await noIndexApp.inject({ method: 'GET', url: '/missing-page' });
+    expect(notFoundPage.statusCode).toBe(404);
+
     const badJson = await staticApp.inject({
       method: 'POST',
       url: '/api/v1/plan/generate',

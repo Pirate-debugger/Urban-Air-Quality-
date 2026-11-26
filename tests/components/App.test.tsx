@@ -12,6 +12,7 @@ import { HeaderBar } from '../../client/components/HeaderBar.js';
 import { IndoorHacksTab } from '../../client/components/IndoorHacksTab.js';
 import { SustainableSwapsTab } from '../../client/components/SustainableSwapsTab.js';
 import { TimeSeriesChart } from '../../client/components/TimeSeriesChart.js';
+import { getErrorMessage } from '../../client/utils/errors.js';
 import { buildApp } from '../../api/_server/app.js';
 import type { AppConfig } from '../../api/_server/config.js';
 import { getCityPresetById } from '../../api/_shared/cities.js';
@@ -209,7 +210,9 @@ describe('AeroShield App Component & WCAG Accessibility Suite', () => {
       expect(screen.getByText(/fit-checked N95\/FFP2\/KF94/i)).toBeInTheDocument();
     });
 
-    // Click rendered follow-up suggestion chip on latest assistant turn
+    // Click rendered follow-up suggestion chip on latest assistant turn & verify speaker labels
+    expect(screen.getAllByText('You').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('AeroShield Advisor').length).toBeGreaterThanOrEqual(3);
     await user.click(screen.getByRole('button', { name: /How fast will a DIY Corsi-Rosenthal box/i }));
     await waitFor(() => {
       expect(screen.getAllByText(/Impact Note:/i)).toHaveLength(3);
@@ -249,11 +252,12 @@ describe('AeroShield App Component & WCAG Accessibility Suite', () => {
       return <p>Recovered successfully</p>;
     }
     rerender(
-      <ErrorBoundary fallbackTitle="Test Panel Error">
+      <ErrorBoundary>
         <FlakyWidget />
       </ErrorBoundary>,
     );
     expect(screen.getByRole('alert')).toHaveTextContent('Transient panel failure');
+    expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong displaying this section');
     shouldThrow = false;
     await user.click(screen.getByRole('button', { name: /try recovering panel/i }));
     expect(screen.getByText('Recovered successfully')).toBeInTheDocument();
@@ -538,6 +542,49 @@ describe('AeroShield App Component & WCAG Accessibility Suite', () => {
       );
       expect(screen.getByRole('heading', { name: /London/i })).toBeInTheDocument();
       unmount();
+    }
+
+    expect(getErrorMessage('string error', 'Fallback text')).toBe('Fallback text');
+    expect(getErrorMessage(new Error('Concrete error'), 'Fallback text')).toBe('Concrete error');
+  });
+
+  it('surfaces workspace error alerts cleanly when swap simulation or plan regeneration fails', async () => {
+    const user = userEvent.setup();
+    const originalFetch = globalThis.fetch;
+    let failImpact = true;
+    let failNextPlan = false;
+
+    try {
+      vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+        const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (urlStr.includes('/api/v1/impact/simulate') && failImpact) {
+          throw new Error('Impact network drop');
+        }
+        if (urlStr.includes('/api/v1/plan/generate') && failNextPlan) {
+          throw new Error('Plan regeneration failed');
+        }
+        return originalFetch(input, init);
+      });
+
+      render(<App />);
+      await waitFor(() => {
+        expect(screen.getByText(/New Delhi \/ NCR, India/i)).toBeInTheDocument();
+      });
+
+      await user.click(screen.getByRole('tab', { name: /choice impact & swaps/i }));
+      await user.click(screen.getByLabelText(/Run DIY Corsi-Rosenthal/i));
+      await waitFor(() => {
+        expect(screen.getByRole('alert')).toHaveTextContent('Impact network drop');
+      });
+
+      failImpact = false;
+      failNextPlan = true;
+      await user.click(screen.getByRole('button', { name: /update tailored action plan/i }));
+      await waitFor(() => {
+        expect(screen.getByRole('alert')).toHaveTextContent('Plan regeneration failed');
+      });
+    } finally {
+      vi.stubGlobal('fetch', originalFetch);
     }
   });
 });

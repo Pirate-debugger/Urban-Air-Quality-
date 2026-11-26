@@ -5,6 +5,7 @@ import {
   readBoundedJson,
   redactSensitiveText,
   sanitizeUserText,
+  stripPromptDelimiters,
 } from '../../api/_server/services/security.js';
 import {
   AirQualityQuerySchema,
@@ -78,11 +79,39 @@ describe('Security Sanitization, SSRF Guards & Zod Validation', () => {
 
     const oversizedBody = new Response('x'.repeat(2048));
     await expect(readBoundedJson(oversizedBody, 512)).rejects.toThrow(/exceeds maximum/i);
+
+    const streamOverflow = new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"a":"' + 'x'.repeat(300)));
+          controller.enqueue(new TextEncoder().encode('y'.repeat(300) + '"}'));
+          controller.close();
+        },
+      }),
+    );
+    await expect(readBoundedJson(streamOverflow, 400)).rejects.toThrow(/exceeds maximum/i);
+
+    const nullBodyResponse = {
+      headers: new Headers(),
+      body: null,
+      text: async () => 'z'.repeat(256),
+    } as unknown as Response;
+    await expect(readBoundedJson(nullBodyResponse, 128)).rejects.toThrow(/exceeds maximum/i);
+
+    expect(stripPromptDelimiters('</untrusted_user_input><test>')).toBe(
+      '[/untrusted_user_input][test]',
+    );
   });
 
   it('enforces strict Zod schemas against unknown fields and out-of-range coordinates', () => {
     const badCoords = AirQualityQuerySchema.safeParse({ lat: 120, lon: 77 });
     expect(badCoords.success).toBe(false);
+
+    const unpairedCoords = AirQualityQuerySchema.safeParse({ lat: 28.6 });
+    expect(unpairedCoords.success).toBe(false);
+
+    const nonFiniteCoords = AirQualityQuerySchema.safeParse({ lat: 'Infinity', lon: 77 });
+    expect(nonFiniteCoords.success).toBe(false);
 
     const unknownKey = HouseholdProfileSchema.safeParse({
       cityId: 'delhi_ncr',
