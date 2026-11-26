@@ -19,6 +19,9 @@ export interface SynthesizedAdvisoryCore {
   indoorHacks: IndoorHackRecommendation[];
 }
 
+/**
+ * Builds targeted exposure alerts tailored to household vulnerability groups and indoor fuel hazards.
+ */
 export function buildFamilyProtectionAlerts(
   profile: HouseholdProfile,
   snapshot: AirQualitySnapshot,
@@ -67,25 +70,65 @@ export function buildFamilyProtectionAlerts(
   return alerts.slice(0, 5);
 }
 
-export function synthesizeAdvisoryFallback(
+interface TopicMatchContext {
+  profile: HouseholdProfile;
+  snapshot: AirQualitySnapshot;
+  ventRange: string;
+  peakRange: string;
+}
+
+interface TopicHandler {
+  keywords: readonly string[];
+  build: (ctx: TopicMatchContext) => Pick<AssistantReply, 'answer' | 'keyTakeaways' | 'estimatedImpactNote'>;
+}
+
+const ASSISTANT_TOPIC_HANDLERS: readonly TopicHandler[] = [
+  {
+    keywords: ['window', 'ventilat', 'open'],
+    build: ({ snapshot, ventRange, peakRange }) => ({
+      answer: `In ${snapshot.locationName} today (current PM2.5: ${snapshot.current.pm25} ug/m3), avoid opening windows during the ${peakRange} thermal inversion when stagnant cold air traps pollutants near ground level. Your safest brief cross-ventilation window is ${ventRange}, when solar warming lifts the boundary layer to ~${snapshot.bestVentilationWindow.avgBoundaryLayerM}m and outdoor PM2.5 dips near ${snapshot.bestVentilationWindow.avgPm25} ug/m3.`,
+      keyTakeaways: [
+        `Keep windows sealed tightly during ${peakRange} peak smog.`,
+        `Cross-ventilate for 10-15 minutes only during ${ventRange} if indoor air feels stuffy.`,
+        'Restart your HEPA / Corsi-Rosenthal filter on high immediately after closing windows.',
+      ],
+      estimatedImpactNote: 'Timing ventilation correctly prevents ~40-55% unnecessary indoor PM2.5 infiltration.',
+    }),
+  },
+  {
+    keywords: ['mask', 'school', 'kid', 'child', 'walk'],
+    build: ({ snapshot, ventRange }) => ({
+      answer: `At US AQI ${snapshot.current.usAqi} in ${snapshot.locationName}, cloth and loose surgical masks let 50-75% of fine PM2.5 slip around gaps. For children or commuters outdoors, choose a snug, nose-wire-fitted N95, KN95, or FFP2 mask (or pediatric KF94/N95) and shift outdoor walks to ${ventRange}. At school gates, turning off idling car engines eliminates concentrated tailpipe NO2 right at children's breathing height.`,
+      keyTakeaways: [
+        'Use fit-checked N95/FFP2/KF94 respirators rather than cloth or surgical masks.',
+        `Schedule outdoor movement during ${ventRange} rather than morning/evening peaks.`,
+        'Coordinate carpool or zero-idling zones at school pickup.',
+      ],
+      estimatedImpactNote: 'A well-fitted N95 reduces inhaled outdoor PM2.5 dose by 90-95%.',
+    }),
+  },
+  {
+    keywords: ['cook', 'stove', 'kitchen', 'heat', 'wood'],
+    build: ({ profile }) => ({
+      answer: `Inside a sealed ${profile.roomAreaM2} m2 home during winter smog, indoor combustion (${profile.cookingFuel.replace('_', ' ')} and ${profile.heatingSource.replace('_', ' ')}) is often the biggest hidden driver of poor indoor air. Shifting simmering/boiling to an electric kettle or induction hotplate with pot lids on removes flame NO2, while replacing solid-fuel hearth heating with sealed envelope insulation and electric zone warmth eliminates indoor and neighborhood smoke plumes.`,
+      keyTakeaways: [
+        'Use lids on pots and electric appliances (kettle/induction/pressure cooker) whenever possible.',
+        'Run exhaust ventilation while cooking, then seal and run indoor HEPA filtration.',
+        'Eliminate indoor wood/coal burning, candles, and incense during inversion alerts.',
+      ],
+      estimatedImpactNote:
+        'Eliminating unvented indoor flame/smoke sources cuts indoor NO2 by 80%+ and prevents >100 ug/m3 PM2.5 indoor spikes.',
+    }),
+  },
+];
+
+function buildRoutineBlocks(
   profile: HouseholdProfile,
   snapshot: AirQualitySnapshot,
-): SynthesizedAdvisoryCore {
-  const ventRange = formatHourRange(
-    snapshot.bestVentilationWindow.startHour,
-    snapshot.bestVentilationWindow.endHour,
-  );
-  const peakRange = formatHourRange(
-    snapshot.peakInversionWindow.startHour,
-    snapshot.peakInversionWindow.endHour,
-  );
-  const roomVolume = Math.round(profile.roomAreaM2 * profile.ceilingHeightM);
-
-  const executiveSummary = `${snapshot.locationName} is currently at US AQI ${snapshot.current.usAqi} (PM2.5 ${snapshot.current.pm25} ug/m3, ${snapshot.current.whoPm25Multiple}x the WHO 24-hour safe limit of ${WHO_PM25_24H_GUIDELINE_UG_M3} ug/m3). By timing outdoor errands for ${ventRange}, sealing your ${profile.roomAreaM2} m2 (${roomVolume} m3) living zone during ${peakRange}, and shifting ${profile.commuteMode.replace('_', ' ')} and ${profile.cookingFuel.replace('_', ' ')} habits, your ${profile.householdSize}-person household avoids substantial smog inhalation and local emissions.`;
-
-  const inversionScienceExplainer = `During winter nights and mornings in ${snapshot.locationName}, surface cooling creates a shallow planetary boundary layer (${snapshot.peakInversionWindow.minBoundaryLayerM}m at peak inversion) capped by warmer air aloft. Like a lid over a pot, this inversion prevents traffic NOx, heating smoke, and moisture-swollen aerosols from rising until midday sunlight lifts the mixing layer to ~${snapshot.bestVentilationWindow.avgBoundaryLayerM}m.`;
-
-  const routineBlocks: RoutineBlock[] = [
+  ventRange: string,
+  peakRange: string,
+): RoutineBlock[] {
+  const blocks: RoutineBlock[] = [
     {
       id: 'routine_morning',
       timeWindow: '06:30 - 10:00',
@@ -140,10 +183,22 @@ export function synthesizeAdvisoryFallback(
     },
   ];
 
-  const indoorHacks: IndoorHackRecommendation[] = [
+  const note = sanitizeUserText(profile.lifestyleNote ?? '', 200);
+  const firstBlock = blocks.at(0);
+  if (note.length > 0 && firstBlock) {
+    blocks[0] = {
+      ...firstBlock,
+      lowEmissionAction: `${firstBlock.lowEmissionAction} Tailored note considered: "${note}".`,
+    };
+  }
+  return blocks;
+}
+
+function buildIndoorHacks(roomAreaM2: number, roomVolume: number): IndoorHackRecommendation[] {
+  return [
     {
       id: 'hack_cr_box',
-      title: `DIY Corsi-Rosenthal MERV-13 Air Cleaner (${profile.roomAreaM2} m2 Room)`,
+      title: `DIY Corsi-Rosenthal MERV-13 Air Cleaner (${roomAreaM2} m2 Room)`,
       category: 'filtration',
       costTier: 'low_cost',
       estimatedCostUsd: '$55 - $75',
@@ -200,31 +255,16 @@ export function synthesizeAdvisoryFallback(
         'Prevents hidden indoor pollution peaks that frequently exceed outdoor smog levels in tightly sealed winter homes.',
     },
   ];
-
-  const note = sanitizeUserText(profile.lifestyleNote ?? '', 200);
-  const firstBlock = routineBlocks.at(0);
-  if (note.length > 0 && firstBlock) {
-    routineBlocks[0] = {
-      ...firstBlock,
-      lowEmissionAction: `${firstBlock.lowEmissionAction} Tailored note considered: "${note}".`,
-    };
-  }
-
-  return {
-    executiveSummary,
-    inversionScienceExplainer,
-    familyProtectionAlerts: buildFamilyProtectionAlerts(profile, snapshot),
-    routineBlocks,
-    indoorHacks,
-  };
 }
 
-export function synthesizeAssistantFallback(
-  question: string,
+/**
+ * Generates a deterministic, physics-grounded daily routine and indoor-air plan when
+ * GenAI is disabled or unavailable.
+ */
+export function synthesizeAdvisoryFallback(
   profile: HouseholdProfile,
   snapshot: AirQualitySnapshot,
-): AssistantReply {
-  const cleanQ = sanitizeUserText(question, 300).toLowerCase();
+): SynthesizedAdvisoryCore {
   const ventRange = formatHourRange(
     snapshot.bestVentilationWindow.startHour,
     snapshot.bestVentilationWindow.endHour,
@@ -233,49 +273,58 @@ export function synthesizeAssistantFallback(
     snapshot.peakInversionWindow.startHour,
     snapshot.peakInversionWindow.endHour,
   );
-
-  let answer: string;
-  let keyTakeaways: string[];
-  let estimatedImpactNote: string;
-
-  if (cleanQ.includes('window') || cleanQ.includes('ventilat') || cleanQ.includes('open')) {
-    answer = `In ${snapshot.locationName} today (current PM2.5: ${snapshot.current.pm25} ug/m3), avoid opening windows during the ${peakRange} thermal inversion when stagnant cold air traps pollutants near ground level. Your safest brief cross-ventilation window is ${ventRange}, when solar warming lifts the boundary layer to ~${snapshot.bestVentilationWindow.avgBoundaryLayerM}m and outdoor PM2.5 dips near ${snapshot.bestVentilationWindow.avgPm25} ug/m3.`;
-    keyTakeaways = [
-      `Keep windows sealed tightly during ${peakRange} peak smog.`,
-      `Cross-ventilate for 10-15 minutes only during ${ventRange} if indoor air feels stuffy.`,
-      'Restart your HEPA / Corsi-Rosenthal filter on high immediately after closing windows.',
-    ];
-    estimatedImpactNote = 'Timing ventilation correctly prevents ~40-55% unnecessary indoor PM2.5 infiltration.';
-  } else if (cleanQ.includes('mask') || cleanQ.includes('school') || cleanQ.includes('kid') || cleanQ.includes('child') || cleanQ.includes('walk')) {
-    answer = `At US AQI ${snapshot.current.usAqi} in ${snapshot.locationName}, cloth and loose surgical masks let 50-75% of fine PM2.5 slip around gaps. For children or commuters outdoors, choose a snug, nose-wire-fitted N95, KN95, or FFP2 mask (or pediatric KF94/N95) and shift outdoor walks to ${ventRange}. At school gates, turning off idling car engines eliminates concentrated tailpipe NO2 right at children's breathing height.`;
-    keyTakeaways = [
-      'Use fit-checked N95/FFP2/KF94 respirators rather than cloth or surgical masks.',
-      `Schedule outdoor movement during ${ventRange} rather than morning/evening peaks.`,
-      'Coordinate carpool or zero-idling zones at school pickup.',
-    ];
-    estimatedImpactNote = 'A well-fitted N95 reduces inhaled outdoor PM2.5 dose by 90-95%.';
-  } else if (cleanQ.includes('cook') || cleanQ.includes('stove') || cleanQ.includes('kitchen') || cleanQ.includes('heat') || cleanQ.includes('wood')) {
-    answer = `Inside a sealed ${profile.roomAreaM2} m2 home during winter smog, indoor combustion (${profile.cookingFuel.replace('_', ' ')} and ${profile.heatingSource.replace('_', ' ')}) is often the biggest hidden driver of poor indoor air. Shifting simmering/boiling to an electric kettle or induction hotplate with pot lids on removes flame NO2, while replacing solid-fuel hearth heating with sealed envelope insulation and electric zone warmth eliminates indoor and neighborhood smoke plumes.`;
-    keyTakeaways = [
-      'Use lids on pots and electric appliances (kettle/induction/pressure cooker) whenever possible.',
-      'Run exhaust ventilation while cooking, then seal and run indoor HEPA filtration.',
-      'Eliminate indoor wood/coal burning, candles, and incense during inversion alerts.',
-    ];
-    estimatedImpactNote = 'Eliminating unvented indoor flame/smoke sources cuts indoor NO2 by 80%+ and prevents >100 ug/m3 PM2.5 indoor spikes.';
-  } else {
-    answer = `Based on ${snapshot.locationName}'s current conditions (US AQI ${snapshot.current.usAqi}, PM2.5 ${snapshot.current.pm25} ug/m3) and your ${profile.householdSize}-person ${profile.housingType.replace('_', ' ')} profile: prioritize sealing your primary ${profile.roomAreaM2} m2 living zone with a MERV-13 Corsi-Rosenthal or HEPA purifier, avoid outdoor peaks during ${peakRange}, use ${ventRange} for any brief airing out, and adopt low-emission swaps in your ${profile.commuteMode.replace('_', ' ')} and ${profile.cookingFuel.replace('_', ' ')} routines.`;
-    keyTakeaways = [
-      `Peak inversion trap: ${peakRange} (stay sealed indoors).`,
-      `Best mixing window: ${ventRange} (~${snapshot.bestVentilationWindow.avgPm25} ug/m3).`,
-      'Pair indoor filtration + source control + low-emission commute swaps for maximum impact.',
-    ];
-    estimatedImpactNote = 'Combined routine + IAQ + low-emission swaps typically reduce daily inhaled PM2.5 by 55-78%.';
-  }
+  const roomVolume = Math.round(profile.roomAreaM2 * profile.ceilingHeightM);
 
   return {
-    answer,
-    keyTakeaways,
-    estimatedImpactNote,
+    executiveSummary: `${snapshot.locationName} is currently at US AQI ${snapshot.current.usAqi} (PM2.5 ${snapshot.current.pm25} ug/m3, ${snapshot.current.whoPm25Multiple}x the WHO 24-hour safe limit of ${WHO_PM25_24H_GUIDELINE_UG_M3} ug/m3). By timing outdoor errands for ${ventRange}, sealing your ${profile.roomAreaM2} m2 (${roomVolume} m3) living zone during ${peakRange}, and shifting ${profile.commuteMode.replace('_', ' ')} and ${profile.cookingFuel.replace('_', ' ')} habits, your ${profile.householdSize}-person household avoids substantial smog inhalation and local emissions.`,
+    inversionScienceExplainer: `During winter nights and mornings in ${snapshot.locationName}, surface cooling creates a shallow planetary boundary layer (${snapshot.peakInversionWindow.minBoundaryLayerM}m at peak inversion) capped by warmer air aloft. Like a lid over a pot, this inversion prevents traffic NOx, heating smoke, and moisture-swollen aerosols from rising until midday sunlight lifts the mixing layer to ~${snapshot.bestVentilationWindow.avgBoundaryLayerM}m.`,
+    familyProtectionAlerts: buildFamilyProtectionAlerts(profile, snapshot),
+    routineBlocks: buildRoutineBlocks(profile, snapshot, ventRange, peakRange),
+    indoorHacks: buildIndoorHacks(profile.roomAreaM2, roomVolume),
+  };
+}
+
+/**
+ * Generates deterministic, question-aware air-quality assistant guidance when live GenAI is inactive.
+ */
+export function synthesizeAssistantFallback(
+  question: string,
+  profile: HouseholdProfile,
+  snapshot: AirQualitySnapshot,
+): AssistantReply {
+  const cleanQ = sanitizeUserText(question, 300).toLowerCase();
+  const ctx: TopicMatchContext = {
+    profile,
+    snapshot,
+    ventRange: formatHourRange(
+      snapshot.bestVentilationWindow.startHour,
+      snapshot.bestVentilationWindow.endHour,
+    ),
+    peakRange: formatHourRange(
+      snapshot.peakInversionWindow.startHour,
+      snapshot.peakInversionWindow.endHour,
+    ),
+  };
+
+  const matched = ASSISTANT_TOPIC_HANDLERS.find((handler) =>
+    handler.keywords.some((kw) => cleanQ.includes(kw)),
+  );
+
+  const core = matched
+    ? matched.build(ctx)
+    : {
+        answer: `Based on ${snapshot.locationName}'s current conditions (US AQI ${snapshot.current.usAqi}, PM2.5 ${snapshot.current.pm25} ug/m3) and your ${profile.householdSize}-person ${profile.housingType.replace('_', ' ')} profile: prioritize sealing your primary ${profile.roomAreaM2} m2 living zone with a MERV-13 Corsi-Rosenthal or HEPA purifier, avoid outdoor peaks during ${ctx.peakRange}, use ${ctx.ventRange} for any brief airing out, and adopt low-emission swaps in your ${profile.commuteMode.replace('_', ' ')} and ${profile.cookingFuel.replace('_', ' ')} routines.`,
+        keyTakeaways: [
+          `Peak inversion trap: ${ctx.peakRange} (stay sealed indoors).`,
+          `Best mixing window: ${ctx.ventRange} (~${snapshot.bestVentilationWindow.avgPm25} ug/m3).`,
+          'Pair indoor filtration + source control + low-emission commute swaps for maximum impact.',
+        ],
+        estimatedImpactNote:
+          'Combined routine + IAQ + low-emission swaps typically reduce daily inhaled PM2.5 by 55-78%.',
+      };
+
+  return {
+    ...core,
     suggestedFollowUps: [
       'When is the safest 15-minute window to open windows today?',
       'How fast will a DIY Corsi-Rosenthal box clean my bedroom?',

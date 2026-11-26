@@ -1,6 +1,6 @@
 import type { CityPreset } from './types.js';
 
-export const CITY_PRESETS: readonly CityPreset[] = [
+export const CITY_PRESETS: readonly [CityPreset, ...CityPreset[]] = [
   {
     id: 'delhi_ncr',
     name: 'New Delhi / NCR',
@@ -152,28 +152,9 @@ export const CITY_PRESETS: readonly CityPreset[] = [
 
 const CITY_BY_ID = new Map<string, CityPreset>(CITY_PRESETS.map((city) => [city.id, city]));
 
+/**
+ * Resolves a preset winter-smog city by ID, falling back to the primary reference basin.
+ */
 export function getCityPresetById(cityId: string): CityPreset {
-  return CITY_BY_ID.get(cityId) ?? CITY_PRESETS.at(0) ?? FALLBACK_CITY;
+  return CITY_BY_ID.get(cityId) ?? CITY_PRESETS[0];
 }
-
-const FALLBACK_CITY: CityPreset = {
-  id: 'delhi_ncr',
-  name: 'New Delhi / NCR',
-  country: 'India',
-  regionLabel: 'Indo-Gangetic Basin Winter Smog',
-  latitude: 28.6139,
-  longitude: 77.209,
-  timezone: 'Asia/Kolkata',
-  typicalWinterDriver:
-    'Shallow nocturnal thermal inversion (<150m PBL) trapping traffic exhaust, biomass heating, and regional agricultural smoke under calm winds.',
-  baselinePm25: 198,
-  baselinePm10: 312,
-  baselineNo2: 78,
-  baselineO3: 34,
-  baselineCoMgM3: 2.6,
-  tempC: 11,
-  humidityPct: 79,
-  windKmh: 4.5,
-  minBoundaryLayerM: 115,
-  maxBoundaryLayerM: 640,
-};

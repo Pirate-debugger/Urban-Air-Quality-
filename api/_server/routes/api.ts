@@ -15,10 +15,27 @@ import {
 import type { AirQualityService } from '../services/airQualityService.js';
 import { estimateCommunityImpact } from '../services/communityService.js';
 import type { GeminiAdvisoryService } from '../services/geminiService.js';
+import type { HouseholdProfile } from '../../_shared/types.js';
 
 export interface ApiRouteDeps {
   airQualityService: AirQualityService;
   geminiService: GeminiAdvisoryService;
+}
+
+const AI_ROUTE_RATE_LIMIT = {
+  rateLimit: {
+    max: 25,
+    timeWindow: '1 minute',
+  },
+} as const;
+
+function queryFromProfile(profile: HouseholdProfile) {
+  return {
+    cityId: profile.cityId,
+    lat: profile.customLat,
+    lon: profile.customLon,
+    name: profile.customLocationName,
+  };
 }
 
 function parseOrReply400<T>(
@@ -46,6 +63,9 @@ function parseOrReply400<T>(
   return undefined;
 }
 
+/**
+ * Registers all versioned AeroShield REST endpoints on the Fastify application.
+ */
 export function registerApiRoutes(app: FastifyInstance, deps: ApiRouteDeps): void {
   app.get('/api/v1/health', async (_request, reply) => {
     void reply.header('Cache-Control', 'no-store');
@@ -84,24 +104,14 @@ export function registerApiRoutes(app: FastifyInstance, deps: ApiRouteDeps): voi
 
   app.post(
     '/api/v1/plan/generate',
-    {
-      config: {
-        rateLimit: {
-          max: 25,
-          timeWindow: '1 minute',
-        },
-      },
-    },
+    { config: AI_ROUTE_RATE_LIMIT },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const body = parseOrReply400(GeneratePlanRequestSchema, request.body, reply, request.id);
       if (!body) return;
 
-      const { snapshot } = await deps.airQualityService.getSnapshot({
-        cityId: body.profile.cityId,
-        lat: body.profile.customLat,
-        lon: body.profile.customLon,
-        name: body.profile.customLocationName,
-      });
+      const { snapshot } = await deps.airQualityService.getSnapshot(
+        queryFromProfile(body.profile),
+      );
 
       const plan = await deps.geminiService.generatePlan(body.profile, snapshot);
       void reply.header('Cache-Control', 'no-store');
@@ -116,12 +126,7 @@ export function registerApiRoutes(app: FastifyInstance, deps: ApiRouteDeps): voi
     const body = parseOrReply400(ImpactSimulateRequestSchema, request.body, reply, request.id);
     if (!body) return;
 
-    const { snapshot } = await deps.airQualityService.getSnapshot({
-      cityId: body.profile.cityId,
-      lat: body.profile.customLat,
-      lon: body.profile.customLon,
-      name: body.profile.customLocationName,
-    });
+    const { snapshot } = await deps.airQualityService.getSnapshot(queryFromProfile(body.profile));
 
     const swaps = generateSustainableSwaps(body.profile, snapshot);
     const impactLedger = calculateImpactLedger(
@@ -158,24 +163,14 @@ export function registerApiRoutes(app: FastifyInstance, deps: ApiRouteDeps): voi
 
   app.post(
     '/api/v1/assistant/ask',
-    {
-      config: {
-        rateLimit: {
-          max: 25,
-          timeWindow: '1 minute',
-        },
-      },
-    },
+    { config: AI_ROUTE_RATE_LIMIT },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const body = parseOrReply400(AssistantAskRequestSchema, request.body, reply, request.id);
       if (!body) return;
 
-      const { snapshot } = await deps.airQualityService.getSnapshot({
-        cityId: body.profile.cityId,
-        lat: body.profile.customLat,
-        lon: body.profile.customLon,
-        name: body.profile.customLocationName,
-      });
+      const { snapshot } = await deps.airQualityService.getSnapshot(
+        queryFromProfile(body.profile),
+      );
 
       const assistantReply = await deps.geminiService.askAssistant(
         body.question,

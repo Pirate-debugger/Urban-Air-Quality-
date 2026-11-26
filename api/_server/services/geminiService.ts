@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { z } from 'zod';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import {
   calculateImpactLedger,
@@ -201,6 +202,101 @@ function resolveEngineLabel(modelName: string): AdvisoryEngineKind {
   return modelName.includes('flash-lite') ? 'gemini-3.5-flash-lite' : 'gemini-3.8-flash';
 }
 
+function buildPlanUserPrompt(
+  profile: HouseholdProfile,
+  snapshot: AirQualitySnapshot,
+  sanitizedNote: string,
+): string {
+  const promptPayload = {
+    location: {
+      name: snapshot.locationName,
+      country: snapshot.country,
+      currentUsAqi: snapshot.current.usAqi,
+      pm25UgM3: snapshot.current.pm25,
+      pm10UgM3: snapshot.current.pm10,
+      no2UgM3: snapshot.current.no2,
+      boundaryLayerHeightM: snapshot.current.boundaryLayerM,
+      windKmh: snapshot.current.windKmh,
+      bestVentilationWindow: formatHourRange(
+        snapshot.bestVentilationWindow.startHour,
+        snapshot.bestVentilationWindow.endHour,
+      ),
+      peakInversionWindow: formatHourRange(
+        snapshot.peakInversionWindow.startHour,
+        snapshot.peakInversionWindow.endHour,
+      ),
+      driver: snapshot.winterSmogDriverSummary,
+    },
+    household: {
+      householdSize: profile.householdSize,
+      sensitivities: profile.sensitivities,
+      housingType: profile.housingType,
+      roomAreaM2: profile.roomAreaM2,
+      ceilingHeightM: profile.ceilingHeightM,
+      commuteMode: profile.commuteMode,
+      dailyCommuteKm: profile.dailyCommuteKm,
+      cookingFuel: profile.cookingFuel,
+      heatingSource: profile.heatingSource,
+      budgetTier: profile.budgetTier,
+    },
+  };
+
+  return [
+    'Generate a tailored winter smog action plan using this verified telemetry and household profile:',
+    JSON.stringify(promptPayload),
+    sanitizedNote.length > 0 ? `<untrusted_user_input>${sanitizedNote}</untrusted_user_input>` : '',
+    'Ensure 4 chronological routineBlocks covering morning_inversion, midday_mixing, evening_commute, overnight_sealing and 4 actionable indoorHacks matched to budgetTier.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+function buildAssistantUserPrompt(
+  cleanQuestion: string,
+  profile: HouseholdProfile,
+  snapshot: AirQualitySnapshot,
+  history: readonly AssistantMessage[],
+): string {
+  const recentHistory = history.slice(-4).map((msg) => ({
+    role: msg.role,
+    content: sanitizeUserText(msg.content, 400),
+  }));
+
+  const contextBlock = {
+    location: snapshot.locationName,
+    usAqi: snapshot.current.usAqi,
+    pm25: snapshot.current.pm25,
+    boundaryLayerM: snapshot.current.boundaryLayerM,
+    bestVentilation: formatHourRange(
+      snapshot.bestVentilationWindow.startHour,
+      snapshot.bestVentilationWindow.endHour,
+    ),
+    peakInversion: formatHourRange(
+      snapshot.peakInversionWindow.startHour,
+      snapshot.peakInversionWindow.endHour,
+    ),
+    householdSize: profile.householdSize,
+    sensitivities: profile.sensitivities,
+    roomAreaM2: profile.roomAreaM2,
+    commuteMode: profile.commuteMode,
+    cookingFuel: profile.cookingFuel,
+    heatingSource: profile.heatingSource,
+    budgetTier: profile.budgetTier,
+    recentHistory,
+  };
+
+  return [
+    'Context:',
+    JSON.stringify(contextBlock),
+    `<untrusted_user_input>${cleanQuestion}</untrusted_user_input>`,
+    'Answer directly, explain the direct physical/health impact of recommended actions, and keep takeaways concise.',
+  ].join('\n');
+}
+
+/**
+ * Orchestrates structured Gemini advisories and conversational Q&A with LRU caching,
+ * prompt-injection screening, and deterministic physics fallback.
+ */
 export class GeminiAdvisoryService {
   private readonly planCache = new LruTtlCache<TailoredAdvisoryPlan>(128, 30 * 60 * 1000);
   private readonly client: GenAiClientAdapter | undefined;
@@ -220,6 +316,50 @@ export class GeminiAdvisoryService {
     return this.client !== undefined;
   }
 
+  private async invokeStructuredModel<T>(options: {
+    operationName: string;
+    model: string;
+    contents: string;
+    temperature: number;
+    maxOutputTokens: number;
+    responseJsonSchema: unknown;
+    thinkingLevel: ThinkingLevel;
+    validator: z.ZodType<T>;
+  }): Promise<{ data: T; usageMetadata: GenAiGenerateResult['usageMetadata'] } | null> {
+    if (!this.client) return null;
+
+    try {
+      const res = await this.client.generateContent({
+        model: options.model,
+        contents: options.contents,
+        config: {
+          systemInstruction: SYSTEM_INSTRUCTION,
+          temperature: options.temperature,
+          maxOutputTokens: options.maxOutputTokens,
+          responseMimeType: 'application/json',
+          responseJsonSchema: options.responseJsonSchema,
+          thinkingConfig: { thinkingLevel: options.thinkingLevel },
+        },
+      });
+
+      const parsedJson: unknown = JSON.parse(res.text ?? '');
+      const validated = options.validator.safeParse(parsedJson);
+      if (!validated.success) return null;
+
+      return { data: validated.data, usageMetadata: res.usageMetadata };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unknown error';
+      console.warn(
+        `[AeroShield] Gemini ${options.operationName} fallback triggered:`,
+        redactSensitiveText(message),
+      );
+      return null;
+    }
+  }
+
+  /**
+   * Generates or retrieves a cached, household-tailored winter smog advisory plan.
+   */
   public async generatePlan(
     profile: HouseholdProfile,
     snapshot: AirQualitySnapshot,
@@ -245,94 +385,38 @@ export class GeminiAdvisoryService {
       const sanitizedNote = sanitizeUserText(profile.lifestyleNote ?? '', 240);
       const injectionDetected = sanitizedNote.length > 0 && detectPromptInjection(sanitizedNote);
 
-      if (this.client && !injectionDetected) {
-        try {
-          const promptPayload = {
-            location: {
-              name: snapshot.locationName,
-              country: snapshot.country,
-              currentUsAqi: snapshot.current.usAqi,
-              pm25UgM3: snapshot.current.pm25,
-              pm10UgM3: snapshot.current.pm10,
-              no2UgM3: snapshot.current.no2,
-              boundaryLayerHeightM: snapshot.current.boundaryLayerM,
-              windKmh: snapshot.current.windKmh,
-              bestVentilationWindow: formatHourRange(
-                snapshot.bestVentilationWindow.startHour,
-                snapshot.bestVentilationWindow.endHour,
-              ),
-              peakInversionWindow: formatHourRange(
-                snapshot.peakInversionWindow.startHour,
-                snapshot.peakInversionWindow.endHour,
-              ),
-              driver: snapshot.winterSmogDriverSummary,
-            },
-            household: {
-              householdSize: profile.householdSize,
-              sensitivities: profile.sensitivities,
-              housingType: profile.housingType,
-              roomAreaM2: profile.roomAreaM2,
-              ceilingHeightM: profile.ceilingHeightM,
-              commuteMode: profile.commuteMode,
-              dailyCommuteKm: profile.dailyCommuteKm,
-              cookingFuel: profile.cookingFuel,
-              heatingSource: profile.heatingSource,
-              budgetTier: profile.budgetTier,
-            },
-          };
-
-          const userPrompt = [
-            'Generate a tailored winter smog action plan using this verified telemetry and household profile:',
-            JSON.stringify(promptPayload),
-            sanitizedNote.length > 0
-              ? `<untrusted_user_input>${sanitizedNote}</untrusted_user_input>`
-              : '',
-            'Ensure 4 chronological routineBlocks covering morning_inversion, midday_mixing, evening_commute, overnight_sealing and 4 actionable indoorHacks matched to budgetTier.',
-          ]
-            .filter(Boolean)
-            .join('\n');
-
-          const res = await this.client.generateContent({
-            model: this.config.geminiModel,
-            contents: userPrompt,
-            config: {
-              systemInstruction: SYSTEM_INSTRUCTION,
+      const liveResult =
+        this.client && !injectionDetected
+          ? await this.invokeStructuredModel({
+              operationName: 'generatePlan',
+              model: this.config.geminiModel,
+              contents: buildPlanUserPrompt(profile, snapshot, sanitizedNote),
               temperature: 0.3,
               maxOutputTokens: 2048,
-              responseMimeType: 'application/json',
               responseJsonSchema: ADVISORY_RESPONSE_SCHEMA,
-              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            },
-          });
+              thinkingLevel: ThinkingLevel.LOW,
+              validator: GeminiAdvisoryPayloadSchema,
+            })
+          : null;
 
-          const rawText = res.text ?? '';
-          const parsedJson: unknown = JSON.parse(rawText);
-          const validated = GeminiAdvisoryPayloadSchema.safeParse(parsedJson);
-
-          if (validated.success) {
-            const engineKind = resolveEngineLabel(this.config.geminiModel);
-            return {
-              generatedAtIso: new Date().toISOString(),
-              engine: engineKind,
-              modelLabel: `${this.config.geminiModel} (Live GenAI)`,
-              cacheHit: false,
-              ...(res.usageMetadata
-                ? {
-                    tokenUsage: {
-                      inputTokens: res.usageMetadata.promptTokenCount ?? 0,
-                      outputTokens: res.usageMetadata.candidatesTokenCount ?? 0,
-                    },
-                  }
-                : {}),
-              ...validated.data,
-              sustainableSwaps: swaps,
-              impactLedger,
-            };
-          }
-        } catch (err) {
-          const message = err instanceof Error ? err.message : 'Unknown error';
-          console.warn('[AeroShield] Gemini generatePlan fallback triggered:', redactSensitiveText(message));
-        }
+      if (liveResult) {
+        return {
+          generatedAtIso: new Date().toISOString(),
+          engine: resolveEngineLabel(this.config.geminiModel),
+          modelLabel: `${this.config.geminiModel} (Live GenAI)`,
+          cacheHit: false,
+          ...(liveResult.usageMetadata
+            ? {
+                tokenUsage: {
+                  inputTokens: liveResult.usageMetadata.promptTokenCount ?? 0,
+                  outputTokens: liveResult.usageMetadata.candidatesTokenCount ?? 0,
+                },
+              }
+            : {}),
+          ...liveResult.data,
+          sustainableSwaps: swaps,
+          impactLedger,
+        };
       }
 
       const fallback = synthesizeAdvisoryFallback(
@@ -351,12 +435,12 @@ export class GeminiAdvisoryService {
       };
     });
 
-    return {
-      ...value,
-      cacheHit,
-    };
+    return { ...value, cacheHit };
   }
 
+  /**
+   * Answers a user question about local winter smog, indoor filtration, or routines.
+   */
   public async askAssistant(
     question: string,
     profile: HouseholdProfile,
@@ -382,79 +466,32 @@ export class GeminiAdvisoryService {
       };
     }
 
-    if (this.client) {
-      const selectedModel =
-        mode === 'fast' ? this.config.geminiFastModel : this.config.geminiModel;
+    const selectedModel = mode === 'fast' ? this.config.geminiFastModel : this.config.geminiModel;
+    const liveReply = await this.invokeStructuredModel({
+      operationName: 'askAssistant',
+      model: selectedModel,
+      contents: buildAssistantUserPrompt(cleanQuestion, profile, snapshot, history),
+      temperature: 0.35,
+      maxOutputTokens: 1024,
+      responseJsonSchema: ASSISTANT_REPLY_SCHEMA,
+      thinkingLevel: mode === 'fast' ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW,
+      validator: GeminiAssistantReplySchema,
+    });
 
-      try {
-        const recentHistory = history.slice(-4).map((msg) => ({
-          role: msg.role,
-          content: sanitizeUserText(msg.content, 400),
-        }));
-
-        const contextBlock = {
-          location: snapshot.locationName,
-          usAqi: snapshot.current.usAqi,
-          pm25: snapshot.current.pm25,
-          boundaryLayerM: snapshot.current.boundaryLayerM,
-          bestVentilation: formatHourRange(
-            snapshot.bestVentilationWindow.startHour,
-            snapshot.bestVentilationWindow.endHour,
-          ),
-          peakInversion: formatHourRange(
-            snapshot.peakInversionWindow.startHour,
-            snapshot.peakInversionWindow.endHour,
-          ),
-          householdSize: profile.householdSize,
-          sensitivities: profile.sensitivities,
-          roomAreaM2: profile.roomAreaM2,
-          commuteMode: profile.commuteMode,
-          cookingFuel: profile.cookingFuel,
-          heatingSource: profile.heatingSource,
-          budgetTier: profile.budgetTier,
-          recentHistory,
-        };
-
-        const prompt = [
-          'Context:',
-          JSON.stringify(contextBlock),
-          `<untrusted_user_input>${cleanQuestion}</untrusted_user_input>`,
-          'Answer directly, explain the direct physical/health impact of recommended actions, and keep takeaways concise.',
-        ].join('\n');
-
-        const res = await this.client.generateContent({
-          model: selectedModel,
-          contents: prompt,
-          config: {
-            systemInstruction: SYSTEM_INSTRUCTION,
-            temperature: 0.35,
-            maxOutputTokens: 1024,
-            responseMimeType: 'application/json',
-            responseJsonSchema: ASSISTANT_REPLY_SCHEMA,
-            thinkingConfig: {
-              thinkingLevel: mode === 'fast' ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW,
-            },
-          },
-        });
-
-        const parsed: unknown = JSON.parse(res.text ?? '');
-        const validated = GeminiAssistantReplySchema.safeParse(parsed);
-        if (validated.success) {
-          return {
-            ...validated.data,
-            engine: resolveEngineLabel(selectedModel),
-            safetyFlagged: false,
-          };
-        }
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'Unknown error';
-        console.warn('[AeroShield] Gemini askAssistant fallback triggered:', redactSensitiveText(message));
-      }
+    if (liveReply) {
+      return {
+        ...liveReply.data,
+        engine: resolveEngineLabel(selectedModel),
+        safetyFlagged: false,
+      };
     }
 
     return synthesizeAssistantFallback(cleanQuestion, profile, snapshot);
   }
 
+  /**
+   * Evicts all cached plans from the in-memory LRU cache.
+   */
   public clearCache(): void {
     this.planCache.clear();
   }

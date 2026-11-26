@@ -113,6 +113,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     await app.register(compress, { global: true, threshold: 1024 });
   }
 
+  app.addHook('onSend', async (_request, reply, payload) => {
+    reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    reply.header('X-DNS-Prefetch-Control', 'off');
+    reply.header('Cross-Origin-Opener-Policy', 'same-origin');
+    return payload;
+  });
+
   await app.register(rateLimit, {
     global: true,
     max: options.rateLimitMax ?? 120,
