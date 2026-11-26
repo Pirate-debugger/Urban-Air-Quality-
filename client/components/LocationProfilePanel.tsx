@@ -9,7 +9,7 @@ import type {
   HouseholdProfile,
   HousingType,
   SensitivityGroup,
-} from '../../shared/types.js';
+} from '../../api/_shared/types.js';
 
 interface LocationProfilePanelProps {
   cities: readonly CityPreset[];

@@ -2,10 +2,10 @@ import http from 'node:http';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import vercelHandler from '../../api/index.js';
-import { buildApp } from '../../server/app.js';
-import type { AppConfig } from '../../server/config.js';
-import type { GenAiClientAdapter } from '../../server/services/geminiService.js';
-import type { HouseholdProfile } from '../../shared/types.js';
+import { buildApp } from '../../api/_server/app.js';
+import type { AppConfig } from '../../api/_server/config.js';
+import type { GenAiClientAdapter } from '../../api/_server/services/geminiService.js';
+import type { HouseholdProfile } from '../../api/_shared/types.js';
 
 const BASE_CONFIG: AppConfig = {
   port: 3001,

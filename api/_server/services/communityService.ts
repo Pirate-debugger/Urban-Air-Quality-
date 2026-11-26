@@ -1,10 +1,10 @@
-import { WINTER_SEASON_DAYS } from '../../shared/physics.js';
+import { WINTER_SEASON_DAYS } from '../../_shared/physics.js';
 import type {
   AirQualitySnapshot,
   CommunityActionItem,
   CommunityEstimate,
   CommunityEstimateInput,
-} from '../../shared/types.js';
+} from '../../_shared/types.js';
 
 function roundTo(val: number, decimals: number): number {
   const factor = 10 ** decimals;

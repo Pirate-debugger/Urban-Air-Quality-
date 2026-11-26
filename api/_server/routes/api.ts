@@ -1,17 +1,17 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { z } from 'zod';
-import { CITY_PRESETS } from '../../shared/cities.js';
+import { CITY_PRESETS } from '../../_shared/cities.js';
 import {
   calculateImpactLedger,
   generateSustainableSwaps,
-} from '../../shared/physics.js';
+} from '../../_shared/physics.js';
 import {
   AirQualityQuerySchema,
   AssistantAskRequestSchema,
   CommunityEstimateRequestSchema,
   GeneratePlanRequestSchema,
   ImpactSimulateRequestSchema,
-} from '../../shared/schemas.js';
+} from '../../_shared/schemas.js';
 import type { AirQualityService } from '../services/airQualityService.js';
 import { estimateCommunityImpact } from '../services/communityService.js';
 import type { GeminiAdvisoryService } from '../services/geminiService.js';

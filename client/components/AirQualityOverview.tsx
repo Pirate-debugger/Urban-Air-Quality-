@@ -8,8 +8,8 @@ import {
   Gauge,
   ThermometerSnowflake,
 } from 'lucide-react';
-import { formatHourRange, WHO_PM25_24H_GUIDELINE_UG_M3 } from '../../shared/physics.js';
-import type { AirQualitySnapshot, AqiCategory } from '../../shared/types.js';
+import { formatHourRange, WHO_PM25_24H_GUIDELINE_UG_M3 } from '../../api/_shared/physics.js';
+import type { AirQualitySnapshot, AqiCategory } from '../../api/_shared/types.js';
 import { AccessibleChartTable } from './AccessibleChartTable.js';
 
 interface AirQualityOverviewProps {

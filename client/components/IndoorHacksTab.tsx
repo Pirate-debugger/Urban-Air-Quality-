@@ -4,7 +4,7 @@ import type {
   HouseholdProfile,
   ImpactLedger,
   TailoredAdvisoryPlan,
-} from '../../shared/types.js';
+} from '../../api/_shared/types.js';
 import { AccessibleChartTable } from './AccessibleChartTable.js';
 
 interface IndoorHacksTabProps {

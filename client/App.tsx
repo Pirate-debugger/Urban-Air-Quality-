@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Bot, CalendarClock, Fan, Leaf, Users2 } from 'lucide-react';
-import { CITY_PRESETS } from '../shared/cities.js';
+import { CITY_PRESETS } from '../api/_shared/cities.js';
 import type {
   AirQualitySnapshot,
   CityPreset,
@@ -8,7 +8,7 @@ import type {
   ImpactLedger,
   SustainableSwap,
   TailoredAdvisoryPlan,
-} from '../shared/types.js';
+} from '../api/_shared/types.js';
 import {
   fetchCities,
   generateTailoredPlan,

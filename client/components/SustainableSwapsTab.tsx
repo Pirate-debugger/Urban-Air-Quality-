@@ -1,5 +1,5 @@
 import { Leaf, TrendingDown, Wallet } from 'lucide-react';
-import type { ImpactLedger, SustainableSwap } from '../../shared/types.js';
+import type { ImpactLedger, SustainableSwap } from '../../api/_shared/types.js';
 
 interface SustainableSwapsTabProps {
   swaps: readonly SustainableSwap[];

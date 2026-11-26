@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Building2, School, Users2 } from 'lucide-react';
 import { fetchCommunityEstimate } from '../api/client.js';
-import type { CommunityEstimate, CommunityEstimateInput } from '../../shared/types.js';
+import type { CommunityEstimate, CommunityEstimateInput } from '../../api/_shared/types.js';
 
 interface CommunityHubTabProps {
   cityId: string;

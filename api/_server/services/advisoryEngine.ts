@@ -1,14 +1,14 @@
 import {
   formatHourRange,
   WHO_PM25_24H_GUIDELINE_UG_M3,
-} from '../../shared/physics.js';
+} from '../../_shared/physics.js';
 import type {
   AirQualitySnapshot,
   AssistantReply,
   HouseholdProfile,
   IndoorHackRecommendation,
   RoutineBlock,
-} from '../../shared/types.js';
+} from '../../_shared/types.js';
 import { sanitizeUserText } from './security.js';
 
 export interface SynthesizedAdvisoryCore {

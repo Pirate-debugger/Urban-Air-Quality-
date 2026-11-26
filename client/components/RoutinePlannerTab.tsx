@@ -1,5 +1,5 @@
 import { CalendarClock, Info, ShieldAlert } from 'lucide-react';
-import type { TailoredAdvisoryPlan } from '../../shared/types.js';
+import type { TailoredAdvisoryPlan } from '../../api/_shared/types.js';
 
 interface RoutinePlannerTabProps {
   plan: TailoredAdvisoryPlan;

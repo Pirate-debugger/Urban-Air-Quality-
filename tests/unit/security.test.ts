@@ -4,12 +4,12 @@ import {
   detectPromptInjection,
   redactSensitiveText,
   sanitizeUserText,
-} from '../../server/services/security.js';
+} from '../../api/_server/services/security.js';
 import {
   AirQualityQuerySchema,
   AssistantAskRequestSchema,
   HouseholdProfileSchema,
-} from '../../shared/schemas.js';
+} from '../../api/_shared/schemas.js';
 
 describe('Security Sanitization, SSRF Guards & Zod Validation', () => {
   it('strips control characters and normalizes whitespace', () => {

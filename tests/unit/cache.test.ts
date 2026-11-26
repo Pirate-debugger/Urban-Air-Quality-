@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { LruTtlCache } from '../../server/services/cache.js';
+import { LruTtlCache } from '../../api/_server/services/cache.js';
 
 describe('LruTtlCache', () => {
   it('validates constructor bounds', () => {

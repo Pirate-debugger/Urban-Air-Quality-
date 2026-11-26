@@ -1,5 +1,5 @@
 import { Printer, ShieldCheck, Sparkles, Wind } from 'lucide-react';
-import type { AdvisoryEngineKind, AirQualitySnapshot } from '../../shared/types.js';
+import type { AdvisoryEngineKind, AirQualitySnapshot } from '../../api/_shared/types.js';
 
 interface HeaderBarProps {
   engine: AdvisoryEngineKind;

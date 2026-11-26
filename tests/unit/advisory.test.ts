@@ -1,16 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
-import { loadConfig } from '../../server/config.js';
+import { loadConfig } from '../../api/_server/config.js';
 import {
   buildFamilyProtectionAlerts,
   synthesizeAdvisoryFallback,
   synthesizeAssistantFallback,
-} from '../../server/services/advisoryEngine.js';
-import { AirQualityService } from '../../server/services/airQualityService.js';
-import { estimateCommunityImpact } from '../../server/services/communityService.js';
-import { GeminiAdvisoryService } from '../../server/services/geminiService.js';
-import { getCityPresetById } from '../../shared/cities.js';
-import { buildRegionalWinterSnapshot } from '../../shared/physics.js';
-import type { HouseholdProfile } from '../../shared/types.js';
+} from '../../api/_server/services/advisoryEngine.js';
+import { AirQualityService } from '../../api/_server/services/airQualityService.js';
+import { estimateCommunityImpact } from '../../api/_server/services/communityService.js';
+import { GeminiAdvisoryService } from '../../api/_server/services/geminiService.js';
+import { getCityPresetById } from '../../api/_shared/cities.js';
+import { buildRegionalWinterSnapshot } from '../../api/_shared/physics.js';
+import type { HouseholdProfile } from '../../api/_shared/types.js';
 
 const SAMPLE_PROFILE: HouseholdProfile = {
   cityId: 'salt_lake_city',

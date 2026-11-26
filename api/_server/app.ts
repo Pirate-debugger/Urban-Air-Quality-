@@ -2,10 +2,8 @@ import fsPromises from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import compress from '@fastify/compress';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
-import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { loadConfig, type AppConfig } from './config.js';
 import { registerApiRoutes } from './routes/api.js';
@@ -109,7 +107,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
   });
 
-  if (options.serveStatic ?? true) {
+  const shouldServeStatic = options.serveStatic ?? true;
+  if (shouldServeStatic) {
+    const { default: compress } = await import('@fastify/compress');
     await app.register(compress, { global: true, threshold: 1024 });
   }
 
@@ -146,10 +146,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const resolvedStaticDir = options.staticDir
     ? path.resolve(options.staticDir)
     : path.resolve(process.cwd(), 'dist', 'client');
-  const shouldServeStatic = options.serveStatic ?? true;
   const hasBuiltClient = shouldServeStatic ? await directoryHasIndex(resolvedStaticDir) : false;
 
   if (hasBuiltClient) {
+    const { default: fastifyStatic } = await import('@fastify/static');
     await app.register(fastifyStatic, {
       root: resolvedStaticDir,
       prefix: '/',

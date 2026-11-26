@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { getCityPresetById } from '../../shared/cities.js';
+import { getCityPresetById } from '../../_shared/cities.js';
 import {
   assessInversionRisk,
   buildRegionalWinterSnapshot,
@@ -9,8 +9,8 @@ import {
   findBestVentilationWindow,
   findPeakInversionWindow,
   WHO_PM25_24H_GUIDELINE_UG_M3,
-} from '../../shared/physics.js';
-import type { AirQualitySnapshot, HourlyReading } from '../../shared/types.js';
+} from '../../_shared/physics.js';
+import type { AirQualitySnapshot, HourlyReading } from '../../_shared/types.js';
 import type { AppConfig } from '../config.js';
 import { LruTtlCache } from './cache.js';
 import { buildSafeExternalUrl, sanitizeUserText } from './security.js';

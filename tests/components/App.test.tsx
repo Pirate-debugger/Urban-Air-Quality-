@@ -5,11 +5,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { App } from '../../client/App.js';
 import { ApiClientError, fetchAirQuality } from '../../client/api/client.js';
 import { AirQualityOverview } from '../../client/components/AirQualityOverview.js';
-import { buildApp } from '../../server/app.js';
-import type { AppConfig } from '../../server/config.js';
-import { getCityPresetById } from '../../shared/cities.js';
-import { buildRegionalWinterSnapshot } from '../../shared/physics.js';
-import type { AqiCategory } from '../../shared/types.js';
+import { buildApp } from '../../api/_server/app.js';
+import type { AppConfig } from '../../api/_server/config.js';
+import { getCityPresetById } from '../../api/_shared/cities.js';
+import { buildRegionalWinterSnapshot } from '../../api/_shared/physics.js';
+import type { AqiCategory } from '../../api/_shared/types.js';
 
 const TEST_CONFIG: AppConfig = {
   port: 3001,

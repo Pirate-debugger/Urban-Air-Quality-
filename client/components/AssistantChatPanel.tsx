@@ -1,7 +1,7 @@
 import { useRef, useState, type SyntheticEvent } from 'react';
 import { Bot, Send } from 'lucide-react';
 import { askAssistant } from '../api/client.js';
-import type { AssistantMessage, AssistantReply, HouseholdProfile } from '../../shared/types.js';
+import type { AssistantMessage, AssistantReply, HouseholdProfile } from '../../api/_shared/types.js';
 
 interface AssistantChatPanelProps {
   profile: HouseholdProfile;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CITY_PRESETS, getCityPresetById } from '../../shared/cities.js';
+import { CITY_PRESETS, getCityPresetById } from '../../api/_shared/cities.js';
 import {
   assessInversionRisk,
   buildRegionalWinterSnapshot,
@@ -15,8 +15,8 @@ import {
   generateSustainableSwaps,
   simulateIndoorDecay,
   WHO_PM25_24H_GUIDELINE_UG_M3,
-} from '../../shared/physics.js';
-import type { HouseholdProfile } from '../../shared/types.js';
+} from '../../api/_shared/physics.js';
+import type { HouseholdProfile } from '../../api/_shared/types.js';
 
 const BASE_PROFILE: HouseholdProfile = {
   cityId: 'delhi_ncr',

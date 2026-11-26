@@ -9,7 +9,7 @@ import type {
   ImpactLedger,
   SustainableSwap,
   TailoredAdvisoryPlan,
-} from '../../shared/types.js';
+} from '../../api/_shared/types.js';
 
 export class ApiClientError extends Error {
   public constructor(

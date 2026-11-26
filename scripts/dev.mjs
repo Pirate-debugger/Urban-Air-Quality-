@@ -32,5 +32,5 @@ function shutdown(exitCode = 0) {
 process.on('SIGINT', () => shutdown(0));
 process.on('SIGTERM', () => shutdown(0));
 
-launch('server', 'tsx', ['watch', 'server/index.ts']);
+launch('server', 'tsx', ['watch', 'api/_server/index.ts']);
 launch('client', 'vite', []);

@@ -6,9 +6,9 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
-      '@shared': path.resolve(import.meta.dirname, 'shared'),
+      '@shared': path.resolve(import.meta.dirname, 'api/_shared'),
       '@client': path.resolve(import.meta.dirname, 'client'),
-      '@server': path.resolve(import.meta.dirname, 'server'),
+      '@server': path.resolve(import.meta.dirname, 'api/_server'),
     },
   },
   test: {
@@ -19,8 +19,8 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json-summary', 'html'],
-      include: ['shared/**/*.ts', 'server/**/*.ts', 'client/**/*.ts', 'client/**/*.tsx'],
-      exclude: ['server/index.ts', 'client/main.tsx', 'shared/types.ts', '**/*.d.ts'],
+      include: ['api/_shared/**/*.ts', 'api/_server/**/*.ts', 'client/**/*.ts', 'client/**/*.tsx'],
+      exclude: ['api/_server/index.ts', 'client/main.tsx', 'api/_shared/types.ts', '**/*.d.ts'],
       thresholds: {
         lines: 85,
         functions: 85,

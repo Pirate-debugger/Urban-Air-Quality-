@@ -8,5 +8,5 @@
     "types": ["vite/client"],
     "noEmit": true
   },
-  "include": ["client/**/*.ts", "client/**/*.tsx", "shared/**/*.ts"]
+  "include": ["client/**/*.ts", "client/**/*.tsx", "api/_shared/**/*.ts"]
 }

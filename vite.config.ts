@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
-      '@shared': path.resolve(import.meta.dirname, 'shared'),
+      '@shared': path.resolve(import.meta.dirname, 'api/_shared'),
       '@client': path.resolve(import.meta.dirname, 'client'),
     },
   },

@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { FastifyInstance } from 'fastify';
-import { buildApp } from '../server/app.js';
+import { buildApp } from './_server/app.js';
 
 let appPromise: Promise<FastifyInstance> | undefined;
 

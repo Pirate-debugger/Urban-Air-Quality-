@@ -4,11 +4,11 @@ import {
   calculateImpactLedger,
   formatHourRange,
   generateSustainableSwaps,
-} from '../../shared/physics.js';
+} from '../../_shared/physics.js';
 import {
   GeminiAdvisoryPayloadSchema,
   GeminiAssistantReplySchema,
-} from '../../shared/schemas.js';
+} from '../../_shared/schemas.js';
 import type {
   AdvisoryEngineKind,
   AirQualitySnapshot,
@@ -16,7 +16,7 @@ import type {
   AssistantReply,
   HouseholdProfile,
   TailoredAdvisoryPlan,
-} from '../../shared/types.js';
+} from '../../_shared/types.js';
 import type { AppConfig } from '../config.js';
 import {
   synthesizeAdvisoryFallback,
