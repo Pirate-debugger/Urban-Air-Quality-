@@ -109,7 +109,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
   });
 
-  await app.register(compress, { global: true, threshold: 1024 });
+  if (options.serveStatic ?? true) {
+    await app.register(compress, { global: true, threshold: 1024 });
+  }
 
   await app.register(rateLimit, {
     global: true,

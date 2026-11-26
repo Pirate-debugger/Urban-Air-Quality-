@@ -13,6 +13,34 @@ async function getReadyApp(): Promise<FastifyInstance> {
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  const app = await getReadyApp();
-  app.server.emit('request', req, res);
+  try {
+    const app = await getReadyApp();
+    await new Promise<void>((resolve, reject) => {
+      res.once('finish', () => {
+        resolve();
+      });
+      res.once('close', () => {
+        resolve();
+      });
+      res.once('error', (err: Error) => {
+        reject(err);
+      });
+      app.server.emit('request', req, res);
+    });
+  } catch (err) {
+    appPromise = undefined;
+    console.error('[AeroShield] Serverless handler failure:', err);
+    if (!res.headersSent) {
+      res.statusCode = 500;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(
+        JSON.stringify({
+          error: {
+            code: 'INTERNAL_SERVER_ERROR',
+            message: 'Service temporarily unavailable.',
+          },
+        }),
+      );
+    }
+  }
 }
