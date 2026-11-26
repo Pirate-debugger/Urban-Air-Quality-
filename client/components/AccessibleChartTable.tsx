@@ -65,10 +65,10 @@ export function AccessibleChartTable({
               </tr>
             </thead>
             <tbody>
-              {rows.map((row, rowIdx) => (
-                <tr key={rowIdx}>
+              {rows.map((row) => (
+                <tr key={row.map(String).join('|')}>
                   {row.map((cell, cellIdx) => (
-                    <td key={cellIdx}>{cell}</td>
+                    <td key={`${headers.at(cellIdx) ?? cellIdx}-${String(cell)}`}>{cell}</td>
                   ))}
                 </tr>
               ))}

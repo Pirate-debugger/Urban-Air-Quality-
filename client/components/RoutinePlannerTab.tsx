@@ -22,8 +22,8 @@ export function RoutinePlannerTab({ plan }: RoutinePlannerTabProps) {
         Priority Family Protection Alerts
       </h3>
       <ul className="alert-list">
-        {plan.familyProtectionAlerts.map((alertText, idx) => (
-          <li key={idx} className="alert-item">
+        {plan.familyProtectionAlerts.map((alertText) => (
+          <li key={alertText} className="alert-item">
             {alertText}
           </li>
         ))}
@@ -57,7 +57,9 @@ export function RoutinePlannerTab({ plan }: RoutinePlannerTabProps) {
                 className="meter-bar"
                 value={block.exposureReductionPct}
                 max={100}
-              />
+              >
+                {block.exposureReductionPct}%
+              </progress>
             </div>
 
             <div className="why-box">

@@ -11,6 +11,7 @@ import type {
   TailoredAdvisoryPlan,
 } from '../../api/_shared/types.js';
 
+/** Error type capturing HTTP status and machine-readable API error codes. */
 export class ApiClientError extends Error {
   public constructor(
     message: string,
@@ -47,6 +48,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
+/** Fetches the curated winter-smog city presets from the backend. */
 export async function fetchCities(signal?: AbortSignal): Promise<CityPreset[]> {
   const data = await requestJson<{ cities: CityPreset[] }>('/api/v1/cities', {
     signal: signal ?? null,
@@ -54,6 +56,7 @@ export async function fetchCities(signal?: AbortSignal): Promise<CityPreset[]> {
   return data.cities;
 }
 
+/** Fetches current + 24h hourly air-quality telemetry by preset city or GPS coordinates. */
 export async function fetchAirQuality(
   params: { cityId?: string; lat?: number; lon?: number; name?: string },
   signal?: AbortSignal,
@@ -72,6 +75,7 @@ export async function fetchAirQuality(
   );
 }
 
+/** Requests a tailored 24-hour smog routine and indoor air quality plan for a household profile. */
 export async function generateTailoredPlan(
   profile: HouseholdProfile,
   signal?: AbortSignal,
@@ -86,6 +90,7 @@ export async function generateTailoredPlan(
   );
 }
 
+/** Simulates real-time indoor CADR decay, exposure dose, and swap savings deltas. */
 export async function simulateChoiceImpact(
   payload: {
     profile: HouseholdProfile;
@@ -106,6 +111,7 @@ export async function simulateChoiceImpact(
   );
 }
 
+/** Calculates neighborhood-scale pollution avoidance and school clean-air refuge capacity. */
 export async function fetchCommunityEstimate(
   payload: CommunityEstimateInput,
   signal?: AbortSignal,
@@ -117,6 +123,7 @@ export async function fetchCommunityEstimate(
   });
 }
 
+/** Sends a household-contextualized question to the conversational air-quality advisor. */
 export async function askAssistant(
   payload: {
     profile: HouseholdProfile;

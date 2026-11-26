@@ -2,51 +2,11 @@ import { useEffect, useState } from 'react';
 import { Building2, School, Users2 } from 'lucide-react';
 import { fetchCommunityEstimate } from '../api/client.js';
 import type { CommunityEstimate, CommunityEstimateInput } from '../../api/_shared/types.js';
+import { RangeSliderField } from './FormFields.js';
 
 interface CommunityHubTabProps {
   cityId: string;
   cityName: string;
-}
-
-interface RangeSliderFieldProps {
-  id: string;
-  label: string;
-  displayValue: string | number;
-  min: number;
-  max: number;
-  step: number;
-  value: number;
-  onChange: (nextValue: number) => void;
-}
-
-function RangeSliderField({
-  id,
-  label,
-  displayValue,
-  min,
-  max,
-  step,
-  value,
-  onChange,
-}: RangeSliderFieldProps) {
-  return (
-    <div className="field-group">
-      <label htmlFor={id} className="field-label">
-        {label}: <strong>{displayValue}</strong>
-      </label>
-      <input
-        id={id}
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(e) => {
-          onChange(Number(e.target.value));
-        }}
-      />
-    </div>
-  );
 }
 
 /**

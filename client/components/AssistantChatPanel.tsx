@@ -2,6 +2,7 @@ import { useRef, useState, type SyntheticEvent } from 'react';
 import { Bot, Send } from 'lucide-react';
 import { askAssistant } from '../api/client.js';
 import type { AssistantMessage, AssistantReply, HouseholdProfile } from '../../api/_shared/types.js';
+import { getErrorMessage } from '../utils/errors.js';
 
 interface AssistantChatPanelProps {
   profile: HouseholdProfile;
@@ -82,8 +83,7 @@ export function AssistantChatPanel({ profile, locationName }: AssistantChatPanel
         },
       ]);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Unable to reach assistant.';
-      setErrorMsg(msg);
+      setErrorMsg(getErrorMessage(err, 'Unable to reach assistant.'));
     } finally {
       setIsSending(false);
     }
@@ -149,12 +149,15 @@ export function AssistantChatPanel({ profile, locationName }: AssistantChatPanel
               key={turn.id}
               className={`chat-bubble ${turn.role === 'user' ? 'chat-bubble--user' : 'chat-bubble--assistant'}`}
             >
+              <p className="chat-sender">
+                {turn.role === 'user' ? 'You' : 'AeroShield Advisor'}
+              </p>
               <p>{turn.text}</p>
               {turn.replyMeta && (
                 <>
                   <ul>
-                    {turn.replyMeta.keyTakeaways.map((item, idx) => (
-                      <li key={idx}>{item}</li>
+                    {turn.replyMeta.keyTakeaways.map((item) => (
+                      <li key={`${turn.id}-${item}`}>{item}</li>
                     ))}
                   </ul>
                   <div className="why-box">

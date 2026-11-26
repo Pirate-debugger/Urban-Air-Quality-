@@ -1,15 +1,15 @@
 import { useId, useState, type SyntheticEvent } from 'react';
 import { MapPin, RefreshCw, Users } from 'lucide-react';
-import type {
-  BudgetTier,
-  CityPreset,
-  CommuteMode,
-  CookingFuel,
-  HeatingSource,
-  HouseholdProfile,
-  HousingType,
-  SensitivityGroup,
-} from '../../api/_shared/types.js';
+import type { CityPreset, HouseholdProfile, SensitivityGroup } from '../../api/_shared/types.js';
+import {
+  BUDGET_OPTIONS,
+  COMMUTE_OPTIONS,
+  COOKING_OPTIONS,
+  HEATING_OPTIONS,
+  HOUSING_OPTIONS,
+  SENSITIVITY_OPTIONS,
+} from '../data/profileOptions.js';
+import { NumberField, SelectField } from './FormFields.js';
 
 interface LocationProfilePanelProps {
   cities: readonly CityPreset[];
@@ -17,116 +17,6 @@ interface LocationProfilePanelProps {
   onProfileChange: (next: HouseholdProfile) => void;
   onSubmitPlan: () => void;
   isGenerating: boolean;
-}
-
-const SENSITIVITY_OPTIONS: readonly { value: SensitivityGroup; label: string }[] = [
-  { value: 'children', label: 'Children' },
-  { value: 'asthma_copd', label: 'Asthma / COPD' },
-  { value: 'elderly', label: 'Elderly Adults' },
-  { value: 'pregnant', label: 'Pregnant' },
-  { value: 'outdoor_worker', label: 'Outdoor Worker' },
-  { value: 'general', label: 'General Adult' },
-];
-
-const HOUSING_OPTIONS: readonly { value: HousingType; label: string }[] = [
-  { value: 'apartment', label: 'Apartment' },
-  { value: 'townhouse', label: 'Townhouse' },
-  { value: 'detached_house', label: 'Detached House' },
-  { value: 'shared_building', label: 'Shared Building' },
-];
-
-const COMMUTE_OPTIONS: readonly { value: CommuteMode; label: string }[] = [
-  { value: 'petrol_car', label: 'Petrol Car' },
-  { value: 'diesel_car', label: 'Diesel Car' },
-  { value: 'two_wheeler', label: 'Two-Wheeler' },
-  { value: 'public_transit', label: 'Public Transit' },
-  { value: 'bicycle_walk', label: 'Walk / Cycle' },
-  { value: 'remote_wfh', label: 'Remote / WFH' },
-];
-
-const COOKING_OPTIONS: readonly { value: CookingFuel; label: string }[] = [
-  { value: 'gas_lpg', label: 'LPG Cylinder Gas' },
-  { value: 'piped_gas', label: 'Piped Natural Gas' },
-  { value: 'induction_electric', label: 'Electric / Induction' },
-  { value: 'biomass_wood', label: 'Biomass / Wood' },
-];
-
-const HEATING_OPTIONS: readonly { value: HeatingSource; label: string }[] = [
-  { value: 'gas_furnace', label: 'Gas Furnace' },
-  { value: 'electric_heat_pump', label: 'Electric Heat Pump' },
-  { value: 'wood_fireplace', label: 'Wood Fireplace / Stove' },
-  { value: 'coal_stove', label: 'Coal Stove' },
-  { value: 'district_heating', label: 'District Heating' },
-];
-
-const BUDGET_OPTIONS: readonly { value: BudgetTier; label: string }[] = [
-  { value: 'zero_cost', label: 'Zero-Cost Behavioral & Sealing First' },
-  { value: 'low_cost', label: 'Low-Cost DIY ($10–$80 Filters/Swaps)' },
-  { value: 'moderate', label: 'Moderate Clean-Tech Upgrades' },
-];
-
-interface SelectFieldProps<T extends string> {
-  id: string;
-  label: string;
-  value: T;
-  options: ReadonlyArray<{ value: T; label: string }>;
-  onChange: (nextValue: T) => void;
-}
-
-function SelectField<T extends string>({ id, label, value, options, onChange }: SelectFieldProps<T>) {
-  return (
-    <div className="field-group">
-      <label htmlFor={id} className="field-label">
-        {label}
-      </label>
-      <select
-        id={id}
-        className="input-control"
-        value={value}
-        onChange={(e) => {
-          onChange(e.target.value as T);
-        }}
-      >
-        {options.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            {opt.label}
-          </option>
-        ))}
-      </select>
-    </div>
-  );
-}
-
-interface NumberFieldProps {
-  id: string;
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  step?: string;
-  onChange: (nextValue: number) => void;
-}
-
-function NumberField({ id, label, value, min, max, step, onChange }: NumberFieldProps) {
-  return (
-    <div className="field-group">
-      <label htmlFor={id} className="field-label">
-        {label}
-      </label>
-      <input
-        id={id}
-        type="number"
-        min={min}
-        max={max}
-        step={step}
-        className="input-control"
-        value={value}
-        onChange={(e) => {
-          onChange(Number(e.target.value));
-        }}
-      />
-    </div>
-  );
 }
 
 /**
@@ -168,15 +58,16 @@ export function LocationProfilePanel({
       delete rest.customLon;
       delete rest.customLocationName;
       onProfileChange(rest);
-    } else {
-      const selectedCity = cities.find((c) => c.id === profile.cityId) ?? cities.at(0);
-      onProfileChange({
-        ...profile,
-        customLat: selectedCity?.latitude ?? 28.6139,
-        customLon: selectedCity?.longitude ?? 77.209,
-        customLocationName: selectedCity?.name ?? 'Custom Neighborhood',
-      });
+      return;
     }
+
+    const selectedCity = cities.find((c) => c.id === profile.cityId) ?? cities.at(0);
+    onProfileChange({
+      ...profile,
+      customLat: selectedCity?.latitude ?? 28.6139,
+      customLon: selectedCity?.longitude ?? 77.209,
+      customLocationName: selectedCity?.name ?? 'Custom Neighborhood',
+    });
   };
 
   return (
@@ -187,32 +78,24 @@ export function LocationProfilePanel({
       </h2>
 
       <form className="form-stack" onSubmit={handleSubmit}>
-        <div className="field-group">
-          <label htmlFor="city-select" className="field-label">
-            Urban Smog Region / City
-          </label>
-          <select
-            id="city-select"
-            className="input-control"
-            value={profile.cityId}
-            onChange={(e) => {
-              const cityId = e.target.value;
-              const next: HouseholdProfile = { ...profile, cityId };
-              if (!useCustomCoords) {
-                delete next.customLat;
-                delete next.customLon;
-                delete next.customLocationName;
-              }
-              onProfileChange(next);
-            }}
-          >
-            {cities.map((city) => (
-              <option key={city.id} value={city.id}>
-                {city.name} ({city.country})
-              </option>
-            ))}
-          </select>
-        </div>
+        <SelectField
+          id="city-select"
+          label="Urban Smog Region / City"
+          value={profile.cityId}
+          options={cities.map((city) => ({
+            value: city.id,
+            label: `${city.name} (${city.country})`,
+          }))}
+          onChange={(cityId) => {
+            const next: HouseholdProfile = { ...profile, cityId };
+            if (!useCustomCoords) {
+              delete next.customLat;
+              delete next.customLon;
+              delete next.customLocationName;
+            }
+            onProfileChange(next);
+          }}
+        />
 
         <label className="check-tile">
           <input

@@ -528,6 +528,11 @@ input[type='range'] {
   color: #ffffff;
 }
 
+.tab-btn[aria-selected='true']:focus-visible {
+  outline: 3px solid #facc15;
+  outline-offset: 2px;
+}
+
 .alert-list {
   list-style: none;
   padding: 0;
@@ -712,6 +717,17 @@ input[type='range'] {
   background: var(--bg-surface);
   border: 1.5px solid var(--border-subtle);
   color: var(--text-primary);
+}
+
+.chat-sender {
+  margin: 0 0 0.25rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  opacity: 0.9;
+}
+
+.aqi-banner .field-hint {
+  color: inherit;
 }
 
 .quick-prompts {
