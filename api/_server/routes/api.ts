@@ -1,10 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 import { CITY_PRESETS } from '../../_shared/cities.js';
-import {
-  calculateImpactLedger,
-  generateSustainableSwaps,
-} from '../../_shared/physics.js';
+import { calculateImpactLedger, generateSustainableSwaps } from '../../_shared/physics.js';
 import {
   AirQualityQuerySchema,
   AssistantAskRequestSchema,
@@ -12,11 +9,12 @@ import {
   GeneratePlanRequestSchema,
   ImpactSimulateRequestSchema,
 } from '../../_shared/schemas.js';
+import type { HouseholdProfile } from '../../_shared/types.js';
 import type { AirQualityService } from '../services/airQualityService.js';
 import { estimateCommunityImpact } from '../services/communityService.js';
 import type { GeminiAdvisoryService } from '../services/geminiService.js';
-import type { HouseholdProfile } from '../../_shared/types.js';
 
+/** Service dependencies injected into AeroShield REST route handlers. */
 export interface ApiRouteDeps {
   airQualityService: AirQualityService;
   geminiService: GeminiAdvisoryService;
@@ -63,10 +61,7 @@ function parseOrReply400<T>(
   return undefined;
 }
 
-/**
- * Registers all versioned AeroShield REST endpoints on the Fastify application.
- */
-export function registerApiRoutes(app: FastifyInstance, deps: ApiRouteDeps): void {
+function registerCoreRoutes(app: FastifyInstance, deps: ApiRouteDeps): void {
   app.get('/api/v1/health', async (_request, reply) => {
     void reply.header('Cache-Control', 'no-store');
     return {
@@ -101,7 +96,9 @@ export function registerApiRoutes(app: FastifyInstance, deps: ApiRouteDeps): voi
       cacheHit,
     };
   });
+}
 
+function registerAdvisoryRoutes(app: FastifyInstance, deps: ApiRouteDeps): void {
   app.post(
     '/api/v1/plan/generate',
     { config: AI_ROUTE_RATE_LIMIT },
@@ -109,10 +106,7 @@ export function registerApiRoutes(app: FastifyInstance, deps: ApiRouteDeps): voi
       const body = parseOrReply400(GeneratePlanRequestSchema, request.body, reply, request.id);
       if (!body) return;
 
-      const { snapshot } = await deps.airQualityService.getSnapshot(
-        queryFromProfile(body.profile),
-      );
-
+      const { snapshot } = await deps.airQualityService.getSnapshot(queryFromProfile(body.profile));
       const plan = await deps.geminiService.generatePlan(body.profile, snapshot);
       void reply.header('Cache-Control', 'no-store');
       return {
@@ -122,12 +116,36 @@ export function registerApiRoutes(app: FastifyInstance, deps: ApiRouteDeps): voi
     },
   );
 
+  app.post(
+    '/api/v1/assistant/ask',
+    { config: AI_ROUTE_RATE_LIMIT },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const body = parseOrReply400(AssistantAskRequestSchema, request.body, reply, request.id);
+      if (!body) return;
+
+      const { snapshot } = await deps.airQualityService.getSnapshot(queryFromProfile(body.profile));
+      const assistantReply = await deps.geminiService.askAssistant(
+        body.question,
+        body.profile,
+        snapshot,
+        body.history,
+        body.mode,
+      );
+
+      void reply.header('Cache-Control', 'no-store');
+      return {
+        reply: assistantReply,
+      };
+    },
+  );
+}
+
+function registerSimulationRoutes(app: FastifyInstance, deps: ApiRouteDeps): void {
   app.post('/api/v1/impact/simulate', async (request: FastifyRequest, reply: FastifyReply) => {
     const body = parseOrReply400(ImpactSimulateRequestSchema, request.body, reply, request.id);
     if (!body) return;
 
     const { snapshot } = await deps.airQualityService.getSnapshot(queryFromProfile(body.profile));
-
     const swaps = generateSustainableSwaps(body.profile, snapshot);
     const impactLedger = calculateImpactLedger(
       body.profile,
@@ -160,30 +178,13 @@ export function registerApiRoutes(app: FastifyInstance, deps: ApiRouteDeps): voi
       estimate,
     };
   });
+}
 
-  app.post(
-    '/api/v1/assistant/ask',
-    { config: AI_ROUTE_RATE_LIMIT },
-    async (request: FastifyRequest, reply: FastifyReply) => {
-      const body = parseOrReply400(AssistantAskRequestSchema, request.body, reply, request.id);
-      if (!body) return;
-
-      const { snapshot } = await deps.airQualityService.getSnapshot(
-        queryFromProfile(body.profile),
-      );
-
-      const assistantReply = await deps.geminiService.askAssistant(
-        body.question,
-        body.profile,
-        snapshot,
-        body.history,
-        body.mode,
-      );
-
-      void reply.header('Cache-Control', 'no-store');
-      return {
-        reply: assistantReply,
-      };
-    },
-  );
+/**
+ * Registers all versioned AeroShield REST endpoints on the Fastify application.
+ */
+export function registerApiRoutes(app: FastifyInstance, deps: ApiRouteDeps): void {
+  registerCoreRoutes(app, deps);
+  registerAdvisoryRoutes(app, deps);
+  registerSimulationRoutes(app, deps);
 }

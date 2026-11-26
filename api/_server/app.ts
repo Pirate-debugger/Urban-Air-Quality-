@@ -10,6 +10,7 @@ import { registerApiRoutes } from './routes/api.js';
 import { AirQualityService } from './services/airQualityService.js';
 import { GeminiAdvisoryService, type GenAiClientAdapter } from './services/geminiService.js';
 
+/** Construction options allowing dependency injection for tests and serverless runtimes. */
 export interface BuildAppOptions {
   config?: AppConfig;
   fetchFn?: typeof fetch;
@@ -28,20 +29,7 @@ async function directoryHasIndex(dirPath: string): Promise<boolean> {
   }
 }
 
-export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
-  const config = options.config ?? loadConfig();
-
-  const app = Fastify({
-    bodyLimit: 32 * 1024,
-    logger:
-      config.nodeEnv === 'test'
-        ? false
-        : {
-            level: config.nodeEnv === 'production' ? 'info' : 'warn',
-            redact: ['req.headers.authorization', 'req.headers.cookie'],
-          },
-  });
-
+function configureErrorHandler(app: FastifyInstance): void {
   app.setErrorHandler((err, request, reply) => {
     const fastifyErr = err as { statusCode?: number; code?: string };
     const statusCode = fastifyErr.statusCode ?? 500;
@@ -85,7 +73,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       },
     });
   });
+}
 
+async function configureSecurityAndLimits(
+  app: FastifyInstance,
+  config: AppConfig,
+  rateLimitMax?: number,
+): Promise<void> {
   await app.register(helmet, {
     contentSecurityPolicy: {
       directives: {
@@ -103,26 +97,24 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       },
     },
     crossOriginEmbedderPolicy: false,
+    crossOriginOpenerPolicy: { policy: 'same-origin' },
+    dnsPrefetchControl: { allow: false },
     frameguard: { action: 'deny' },
+    hsts:
+      config.nodeEnv === 'production'
+        ? { maxAge: 63_072_000, includeSubDomains: true, preload: true }
+        : false,
     referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
   });
 
-  const shouldServeStatic = options.serveStatic ?? true;
-  if (shouldServeStatic) {
-    const { default: compress } = await import('@fastify/compress');
-    await app.register(compress, { global: true, threshold: 1024 });
-  }
-
   app.addHook('onSend', async (_request, reply, payload) => {
     reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-    reply.header('X-DNS-Prefetch-Control', 'off');
-    reply.header('Cross-Origin-Opener-Policy', 'same-origin');
     return payload;
   });
 
   await app.register(rateLimit, {
     global: true,
-    max: options.rateLimitMax ?? 120,
+    max: rateLimitMax ?? 120,
     timeWindow: '1 minute',
     errorResponseBuilder: (_request, context) => ({
       statusCode: 429,
@@ -133,6 +125,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }),
   });
 
+  // Restore pre-parsed request streams when mounted inside Vercel Serverless Functions
   app.addHook('preParsing', (request, _reply, payload, done) => {
     const rawReq = request.raw as IncomingMessage & { body?: unknown };
     if (rawReq.readableEnded && rawReq.body !== undefined) {
@@ -144,14 +137,15 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
     done(null, payload);
   });
+}
 
-  const airQualityService = new AirQualityService(config, options.fetchFn);
-  const geminiService = new GeminiAdvisoryService(config, options.genAiClient);
-
-  registerApiRoutes(app, { airQualityService, geminiService });
-
-  const resolvedStaticDir = options.staticDir
-    ? path.resolve(options.staticDir)
+async function configureStaticAssets(
+  app: FastifyInstance,
+  shouldServeStatic: boolean,
+  customStaticDir?: string,
+): Promise<void> {
+  const resolvedStaticDir = customStaticDir
+    ? path.resolve(customStaticDir)
     : path.resolve(process.cwd(), 'dist', 'client');
   const hasBuiltClient = shouldServeStatic ? await directoryHasIndex(resolvedStaticDir) : false;
 
@@ -192,6 +186,39 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       },
     });
   });
+}
 
+/**
+ * Creates and configures the AeroShield Fastify application with strict security headers,
+ * rate limiting, REST routes, and optional static SPA hosting.
+ */
+export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
+  const config = options.config ?? loadConfig();
+
+  const app = Fastify({
+    bodyLimit: 32 * 1024,
+    logger:
+      config.nodeEnv === 'test'
+        ? false
+        : {
+            level: config.nodeEnv === 'production' ? 'info' : 'warn',
+            redact: ['req.headers.authorization', 'req.headers.cookie'],
+          },
+  });
+
+  configureErrorHandler(app);
+  await configureSecurityAndLimits(app, config, options.rateLimitMax);
+
+  const shouldServeStatic = options.serveStatic ?? true;
+  if (shouldServeStatic) {
+    const { default: compress } = await import('@fastify/compress');
+    await app.register(compress, { global: true, threshold: 1024 });
+  }
+
+  const airQualityService = new AirQualityService(config, options.fetchFn);
+  const geminiService = new GeminiAdvisoryService(config, options.genAiClient);
+  registerApiRoutes(app, { airQualityService, geminiService });
+
+  await configureStaticAssets(app, shouldServeStatic, options.staticDir);
   return app;
 }

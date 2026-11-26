@@ -40,6 +40,14 @@ export function sanitizeUserText(raw: string, maxLength = 400): string {
 }
 
 /**
+ * Neutralizes XML/HTML angle-bracket delimiters before interpolating user text
+ * into tagged LLM prompt boundaries.
+ */
+export function stripPromptDelimiters(input: string): string {
+  return input.replace(/[<>]/g, (ch) => (ch === '<' ? '[' : ']'));
+}
+
+/**
  * Detects prompt-injection or credential-exfiltration attempts after normalizing obfuscations.
  */
 export function detectPromptInjection(text: string): boolean {
@@ -66,7 +74,8 @@ export function buildSafeExternalUrl(
 }
 
 /**
- * Reads and parses an upstream JSON response while bounding memory consumption.
+ * Incrementally streams and parses an upstream JSON response while aborting immediately
+ * if byte length exceeds maxBytes.
  */
 export async function readBoundedJson(response: Response, maxBytes = 524_288): Promise<unknown> {
   const declaredLength = response.headers.get('content-length');
@@ -77,10 +86,43 @@ export async function readBoundedJson(response: Response, maxBytes = 524_288): P
     }
   }
 
-  const rawText = await response.text();
-  if (Buffer.byteLength(rawText, 'utf8') > maxBytes) {
-    throw new Error('Upstream JSON body exceeds maximum allowed size');
+  const body = response.body;
+  if (!body) {
+    const fallbackText = await response.text();
+    if (Buffer.byteLength(fallbackText, 'utf8') > maxBytes) {
+      throw new Error('Upstream JSON body exceeds maximum allowed size');
+    }
+    return JSON.parse(fallbackText) as unknown;
   }
+
+  interface ByteStreamReader {
+    read(): Promise<{ done: boolean; value?: Uint8Array }>;
+    cancel(): Promise<void>;
+  }
+
+  const reader = body.getReader() as unknown as ByteStreamReader;
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  for (let step = await reader.read(); !step.done; step = await reader.read()) {
+    const chunk = step.value;
+    if (!chunk) continue;
+    totalBytes += chunk.byteLength;
+    if (totalBytes > maxBytes) {
+      await reader.cancel();
+      throw new Error('Upstream JSON body exceeds maximum allowed size');
+    }
+    chunks.push(chunk);
+  }
+
+  const merged = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  const rawText = new TextDecoder().decode(merged);
   return JSON.parse(rawText) as unknown;
 }
 

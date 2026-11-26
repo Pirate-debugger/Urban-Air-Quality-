@@ -42,6 +42,7 @@ export const HeatingSourceSchema = z.enum([
 
 export const BudgetTierSchema = z.enum(['zero_cost', 'low_cost', 'moderate']);
 
+/** Strict request validation schema for household location, envelope, and lifestyle configuration. */
 export const HouseholdProfileSchema = z
   .object({
     cityId: z.string().trim().min(1).max(64).regex(/^[a-z0-9_-]+$/),
@@ -60,8 +61,12 @@ export const HouseholdProfileSchema = z
     budgetTier: BudgetTierSchema,
     lifestyleNote: z.string().trim().max(320).optional(),
   })
-  .strict();
+  .strict()
+  .refine((val) => (val.customLat === undefined) === (val.customLon === undefined), {
+    error: 'customLat and customLon must be provided together.',
+  });
 
+/** Strict query parameter schema for live or fallback air-quality lookups. */
 export const AirQualityQuerySchema = z
   .object({
     cityId: z.string().trim().min(1).max(64).regex(/^[a-z0-9_-]+$/).optional(),
@@ -69,14 +74,19 @@ export const AirQualityQuerySchema = z
     lon: z.coerce.number().min(-180).max(180).optional(),
     name: z.string().trim().min(1).max(80).optional(),
   })
-  .strict();
+  .strict()
+  .refine((val) => (val.lat === undefined) === (val.lon === undefined), {
+    error: 'lat and lon must be provided together.',
+  });
 
+/** Validation schema for plan generation requests. */
 export const GeneratePlanRequestSchema = z
   .object({
     profile: HouseholdProfileSchema,
   })
   .strict();
 
+/** Validation schema for interactive choice-impact & CADR simulations. */
 export const ImpactSimulateRequestSchema = z
   .object({
     profile: HouseholdProfileSchema,
@@ -87,6 +97,7 @@ export const ImpactSimulateRequestSchema = z
   })
   .strict();
 
+/** Validation schema for neighborhood community-scale impact calculations. */
 export const CommunityEstimateRequestSchema = z
   .object({
     cityId: z.string().trim().min(1).max(64).regex(/^[a-z0-9_-]+$/),

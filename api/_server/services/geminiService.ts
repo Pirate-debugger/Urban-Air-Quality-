@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { z } from 'zod';
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import {
   calculateImpactLedger,
   formatHourRange,
@@ -19,13 +19,17 @@ import type {
   TailoredAdvisoryPlan,
 } from '../../_shared/types.js';
 import type { AppConfig } from '../config.js';
-import {
-  synthesizeAdvisoryFallback,
-  synthesizeAssistantFallback,
-} from './advisoryEngine.js';
+import { synthesizeAdvisoryFallback, synthesizeAssistantFallback } from './advisoryEngine.js';
 import { LruTtlCache } from './cache.js';
-import { detectPromptInjection, redactSensitiveText, sanitizeUserText } from './security.js';
+import { ADVISORY_RESPONSE_SCHEMA, ASSISTANT_REPLY_SCHEMA } from './geminiSchemas.js';
+import {
+  detectPromptInjection,
+  redactSensitiveText,
+  sanitizeUserText,
+  stripPromptDelimiters,
+} from './security.js';
 
+/** Parameters passed to the underlying GenAI model adapter. */
 export interface GenAiGenerateParams {
   model: string;
   contents: string;
@@ -41,6 +45,7 @@ export interface GenAiGenerateParams {
   };
 }
 
+/** Normalized text + usage metadata returned from a GenAI call. */
 export interface GenAiGenerateResult {
   text?: string | undefined;
   usageMetadata?:
@@ -51,6 +56,7 @@ export interface GenAiGenerateResult {
     | undefined;
 }
 
+/** Injectable GenAI client contract enabling isolated unit and integration testing. */
 export interface GenAiClientAdapter {
   generateContent(params: GenAiGenerateParams): Promise<GenAiGenerateResult>;
 }
@@ -81,115 +87,6 @@ function createSdkAdapter(apiKey: string): GenAiClientAdapter {
   };
 }
 
-const ADVISORY_RESPONSE_SCHEMA = {
-  type: Type.OBJECT,
-  properties: {
-    executiveSummary: { type: Type.STRING },
-    inversionScienceExplainer: { type: Type.STRING },
-    familyProtectionAlerts: {
-      type: Type.ARRAY,
-      items: { type: Type.STRING },
-    },
-    routineBlocks: {
-      type: Type.ARRAY,
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          id: { type: Type.STRING },
-          timeWindow: { type: Type.STRING },
-          phase: {
-            type: Type.STRING,
-            enum: ['morning_inversion', 'midday_mixing', 'evening_commute', 'overnight_sealing'],
-          },
-          activity: { type: Type.STRING },
-          lowEmissionAction: { type: Type.STRING },
-          whyItWorks: { type: Type.STRING },
-          exposureReductionPct: { type: Type.NUMBER },
-          priority: {
-            type: Type.STRING,
-            enum: ['critical', 'recommended', 'optional'],
-          },
-        },
-        required: [
-          'id',
-          'timeWindow',
-          'phase',
-          'activity',
-          'lowEmissionAction',
-          'whyItWorks',
-          'exposureReductionPct',
-          'priority',
-        ],
-      },
-    },
-    indoorHacks: {
-      type: Type.ARRAY,
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          id: { type: Type.STRING },
-          title: { type: Type.STRING },
-          category: {
-            type: Type.STRING,
-            enum: [
-              'filtration',
-              'source_control',
-              'sealing',
-              'ventilation_timing',
-              'safety_warning',
-            ],
-          },
-          costTier: {
-            type: Type.STRING,
-            enum: ['zero_cost', 'low_cost', 'moderate'],
-          },
-          estimatedCostUsd: { type: Type.STRING },
-          steps: {
-            type: Type.ARRAY,
-            items: { type: Type.STRING },
-          },
-          pm25ReductionPct: { type: Type.NUMBER },
-          directImpactExplanation: { type: Type.STRING },
-        },
-        required: [
-          'id',
-          'title',
-          'category',
-          'costTier',
-          'estimatedCostUsd',
-          'steps',
-          'pm25ReductionPct',
-          'directImpactExplanation',
-        ],
-      },
-    },
-  },
-  required: [
-    'executiveSummary',
-    'inversionScienceExplainer',
-    'familyProtectionAlerts',
-    'routineBlocks',
-    'indoorHacks',
-  ],
-};
-
-const ASSISTANT_REPLY_SCHEMA = {
-  type: Type.OBJECT,
-  properties: {
-    answer: { type: Type.STRING },
-    keyTakeaways: {
-      type: Type.ARRAY,
-      items: { type: Type.STRING },
-    },
-    estimatedImpactNote: { type: Type.STRING },
-    suggestedFollowUps: {
-      type: Type.ARRAY,
-      items: { type: Type.STRING },
-    },
-  },
-  required: ['answer', 'keyTakeaways', 'estimatedImpactNote', 'suggestedFollowUps'],
-};
-
 const SYSTEM_INSTRUCTION = [
   'You are AeroShield, an evidence-based Urban Air Quality & Winter Smog Science Advisor.',
   'Help families and communities navigate severe winter thermal inversions and urban air pollution.',
@@ -205,11 +102,12 @@ function resolveEngineLabel(modelName: string): AdvisoryEngineKind {
 function buildPlanUserPrompt(
   profile: HouseholdProfile,
   snapshot: AirQualitySnapshot,
+  safeLocationName: string,
   sanitizedNote: string,
 ): string {
   const promptPayload = {
     location: {
-      name: snapshot.locationName,
+      name: safeLocationName,
       country: snapshot.country,
       currentUsAqi: snapshot.current.usAqi,
       pm25UgM3: snapshot.current.pm25,
@@ -244,7 +142,9 @@ function buildPlanUserPrompt(
   return [
     'Generate a tailored winter smog action plan using this verified telemetry and household profile:',
     JSON.stringify(promptPayload),
-    sanitizedNote.length > 0 ? `<untrusted_user_input>${sanitizedNote}</untrusted_user_input>` : '',
+    sanitizedNote.length > 0
+      ? `<untrusted_user_input>${stripPromptDelimiters(sanitizedNote)}</untrusted_user_input>`
+      : '',
     'Ensure 4 chronological routineBlocks covering morning_inversion, midday_mixing, evening_commute, overnight_sealing and 4 actionable indoorHacks matched to budgetTier.',
   ]
     .filter(Boolean)
@@ -257,13 +157,20 @@ function buildAssistantUserPrompt(
   snapshot: AirQualitySnapshot,
   history: readonly AssistantMessage[],
 ): string {
-  const recentHistory = history.slice(-4).map((msg) => ({
-    role: msg.role,
-    content: sanitizeUserText(msg.content, 400),
-  }));
+  const safeHistory = history
+    .slice(-4)
+    .map((msg) => ({
+      role: msg.role,
+      content: sanitizeUserText(msg.content, 400),
+    }))
+    .filter((msg) => msg.content.length > 0 && !detectPromptInjection(msg.content))
+    .map((msg) => ({
+      role: msg.role,
+      content: stripPromptDelimiters(msg.content),
+    }));
 
   const contextBlock = {
-    location: snapshot.locationName,
+    location: stripPromptDelimiters(sanitizeUserText(snapshot.locationName, 80)),
     usAqi: snapshot.current.usAqi,
     pm25: snapshot.current.pm25,
     boundaryLayerM: snapshot.current.boundaryLayerM,
@@ -282,20 +189,20 @@ function buildAssistantUserPrompt(
     cookingFuel: profile.cookingFuel,
     heatingSource: profile.heatingSource,
     budgetTier: profile.budgetTier,
-    recentHistory,
+    recentHistory: safeHistory,
   };
 
   return [
     'Context:',
     JSON.stringify(contextBlock),
-    `<untrusted_user_input>${cleanQuestion}</untrusted_user_input>`,
+    `<untrusted_user_input>${stripPromptDelimiters(cleanQuestion)}</untrusted_user_input>`,
     'Answer directly, explain the direct physical/health impact of recommended actions, and keep takeaways concise.',
   ].join('\n');
 }
 
 /**
  * Orchestrates structured Gemini advisories and conversational Q&A with LRU caching,
- * prompt-injection screening, and deterministic physics fallback.
+ * prompt-injection screening across all untrusted inputs, and deterministic physics fallback.
  */
 export class GeminiAdvisoryService {
   private readonly planCache = new LruTtlCache<TailoredAdvisoryPlan>(128, 30 * 60 * 1000);
@@ -383,14 +290,20 @@ export class GeminiAdvisoryService {
 
     const { value, cacheHit } = await this.planCache.getOrCompute(cacheKey, async () => {
       const sanitizedNote = sanitizeUserText(profile.lifestyleNote ?? '', 240);
-      const injectionDetected = sanitizedNote.length > 0 && detectPromptInjection(sanitizedNote);
+      const sanitizedPlace = sanitizeUserText(profile.customLocationName ?? '', 80);
+      const injectionDetected =
+        (sanitizedNote.length > 0 && detectPromptInjection(sanitizedNote)) ||
+        (sanitizedPlace.length > 0 && detectPromptInjection(sanitizedPlace));
+      const safeLocationName = injectionDetected
+        ? sanitizeUserText(snapshot.locationName, 80)
+        : stripPromptDelimiters(sanitizeUserText(snapshot.locationName, 80));
 
       const liveResult =
         this.client && !injectionDetected
           ? await this.invokeStructuredModel({
               operationName: 'generatePlan',
               model: this.config.geminiModel,
-              contents: buildPlanUserPrompt(profile, snapshot, sanitizedNote),
+              contents: buildPlanUserPrompt(profile, snapshot, safeLocationName, sanitizedNote),
               temperature: 0.3,
               maxOutputTokens: 2048,
               responseJsonSchema: ADVISORY_RESPONSE_SCHEMA,
@@ -449,7 +362,8 @@ export class GeminiAdvisoryService {
     mode: 'fast' | 'detailed',
   ): Promise<AssistantReply> {
     const cleanQuestion = sanitizeUserText(question, 500);
-    if (detectPromptInjection(cleanQuestion)) {
+    const hasHistoryInjection = history.some((msg) => detectPromptInjection(msg.content));
+    if (detectPromptInjection(cleanQuestion) || hasHistoryInjection) {
       return {
         answer:
           'I can only answer questions about urban air quality, winter smog routines, indoor air filtration, and sustainable low-emission household choices.',
